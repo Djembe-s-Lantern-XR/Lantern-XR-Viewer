@@ -93,9 +93,10 @@ impl Status {
         }
     }
 }
+use crate::scene::vr_arms::ArmSettings;
 use crate::world::World;
 use aurora_render::{PanelPlacement, VrChatRow, VrChatSnapshot, VrPanelFrame, VrPanelGeometry, VrPanelMailbox, VrWindowId};
-use vr_workspace_file::{ArmSettings, Workspace};
+use vr_workspace_file::Workspace;
 use winit::{
     event::{KeyEvent, WindowEvent},
     window::{CursorGrabMode, Window},
@@ -411,11 +412,11 @@ impl State {
         }
     }
 
-    pub(super) fn arm_strength(&self) -> u8 {
+    pub(super) fn arm_settings(&self) -> ArmSettings {
         self.workspace
             .as_ref()
-            .filter(|ws| self.native_workspace && ws.arms.enabled)
-            .map_or(0, |ws| ws.arms.strength.clamp(1, 100))
+            .filter(|_| self.native_workspace)
+            .map_or_else(ArmSettings::default, |ws| ws.arms)
     }
 
     pub(super) fn native_workspace_enabled(&self) -> bool {
@@ -3488,6 +3489,17 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
                             .suffix("%")
                             .text(tr!("ui-vr-arms-strength")),
                     );
+                    ui.add(
+                        egui::Slider::new(&mut arms.wrist_pitch_deg, -180..=180)
+                            .suffix("°")
+                            .text(tr!("ui-vr-arms-pitch")),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        for angle in [-90, 0, 90] {
+                            ui.selectable_value(&mut arms.wrist_pitch_deg, angle, format!("{angle}°"));
+                        }
+                    });
+                    ui.label(tr!("ui-vr-arms-pitch-help"));
                     ui.label(tr!("ui-vr-arms-help"));
                 }
                 floor_controls(ui, &mut floor);

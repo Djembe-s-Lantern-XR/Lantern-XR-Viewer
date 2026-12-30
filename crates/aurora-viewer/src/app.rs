@@ -13882,7 +13882,7 @@ impl App {
                 self.vr_mode.filter(|_| focused),
                 self.world.main_region,
                 self.vr_revision,
-                self.vr_chat.arm_strength(),
+                self.vr_chat.arm_settings(),
                 std::time::Instant::now(),
             );
         }

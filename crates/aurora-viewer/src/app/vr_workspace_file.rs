@@ -4,22 +4,7 @@ use aurora_render::{PanelPlacement, VrPanelGeometry, VrWindowId};
 use serde::{Deserialize, Serialize};
 
 use super::{Layout, Visibility};
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub(super) struct ArmSettings {
-    pub enabled: bool,
-    pub strength: u8,
-}
-
-impl Default for ArmSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            strength: 100,
-        }
-    }
-}
+use crate::scene::vr_arms::ArmSettings;
 
 const VERSION: u32 = 1;
 pub(super) type Layouts = BTreeMap<u64, WindowLayout>;
@@ -366,14 +351,17 @@ mod tests {
         let mut ws = Workspace::read(&path).unwrap();
         assert!(!ws.arms.enabled);
         assert_eq!(ws.arms.strength, 100);
+        assert_eq!(ws.arms.wrist_pitch_deg, -90);
         ws.edit(PresetAction::SaveNew, "", "Desk");
         ws.arms.enabled = true;
         ws.arms.strength = 68;
+        ws.arms.wrist_pitch_deg = -65;
         assert_eq!(ws.edit(PresetAction::Load, "Desk", ""), Some(true));
         ws.write(&path).unwrap();
         let saved = Workspace::read(&path).unwrap();
         assert!(saved.arms.enabled);
         assert_eq!(saved.arms.strength, 68);
+        assert_eq!(saved.arms.wrist_pitch_deg, -65);
         std::fs::remove_file(path).unwrap();
     }
 

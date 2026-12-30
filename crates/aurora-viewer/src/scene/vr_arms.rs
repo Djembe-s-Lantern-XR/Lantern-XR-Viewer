@@ -6,9 +6,28 @@ use super::{anim::Rig, hand_ik};
 use crate::camera::VrView;
 use aurora_render::{SpatialFrame, SpatialPose};
 use glam::{Mat3, Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 const MAX_AGE: Duration = Duration::from_millis(200);
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct ArmSettings {
+    pub enabled: bool,
+    pub strength: u8,
+    pub wrist_pitch_deg: i16,
+}
+
+impl Default for ArmSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            strength: 100,
+            wrist_pitch_deg: -90,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct Hand {
@@ -41,7 +60,7 @@ impl Tracker {
         view: Option<VrView>,
         origin: Option<u64>,
         revision: u64,
-        strength: u8,
+        settings: ArmSettings,
         now: Instant,
     ) {
         let (Some(origin), Some(mode @ (VrView::FirstPerson | VrView::Avatar))) = (origin, view) else {
@@ -49,11 +68,11 @@ impl Tracker {
             return;
         };
         let space = Some((origin, revision, mode));
-        if strength == 0 || space != self.space || self.last.is_some_and(|t| now.saturating_duration_since(t) > MAX_AGE) {
+        if !settings.enabled || space != self.space || self.last.is_some_and(|t| now.saturating_duration_since(t) > MAX_AGE) {
             *self = Self::default();
         }
         // The application may poll more often than the XR render thread.
-        let Some(frame) = sample.filter(|_| strength != 0) else { return };
+        let Some(frame) = sample.filter(|_| settings.enabled) else { return };
         let head = frame.world_from_head;
         let Some(q) = rotation(head).filter(|_| {
             !frame.rebased
@@ -70,6 +89,10 @@ impl Tracker {
             .map_or(1.0 / 72.0, |last| frame.sampled.saturating_duration_since(last).as_secs_f32());
         self.last = Some(frame.sampled);
         self.space = space;
+        // Rotate in each grip's local frame before mapping the skeleton.
+        // The controller centre is still the palm contact. Input rays,
+        // grip actions and the wrist toolbar keep the original XR poses.
+        let pitch = Quat::from_rotation_x(f32::from(settings.wrist_pitch_deg.clamp(-180, 180)).to_radians());
         for (hand, input) in self.hands.iter_mut().zip(&frame.hands) {
             let grip = input.grip.filter(|g| g.position.is_finite() && g.rotation.is_normalized());
             let target = if let Some(g) = grip {
@@ -80,8 +103,8 @@ impl Tracker {
                 } else {
                     head.transform_point3(g.position)
                 };
-                hand.pose.rotation = (q * g.rotation).normalize();
-                f32::from(strength.min(100)) / 100.0
+                hand.pose.rotation = (q * g.rotation * pitch).normalize();
+                f32::from(settings.strength.clamp(1, 100)) / 100.0
             } else {
                 0.0
             };
@@ -152,8 +175,8 @@ impl Targets {
             let [Some(qa), Some(qb), Some(qw)] = [a, b, w].map(|j| rotation(world[j])) else {
                 continue;
             };
-            // SL fingers extend along +/-Y and thumbs towards +X. In grip
-            // space point fingers down -Z, thumb up and palms inward.
+            // SL fingers extend along +/-Y and thumbs towards +X. In calibrated
+            // grip space point fingers down -Z, thumb up and palms inward.
             let side = if i == 0 { 1.0 } else { -1.0 };
             let basis = Mat3::from_cols(Vec3::Y, -side * Vec3::Z, -side * Vec3::X);
             let target = hand_ik::Target {
