@@ -3442,9 +3442,9 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
         // Like Aurora's main settings these preview live. Only roll back if
         // neither a layout load nor another editor has replaced this version.
         let checkpoint = id.with("preview");
-        type Values = (vr_workspace_file::Toolbar, FloorHeight);
+        type Values = (vr_workspace_file::Toolbar, FloorHeight, ArmSettings);
         type Preview = (Values, Values);
-        let before = (toolbar.clone(), floor);
+        let before = (toolbar.clone(), floor, arms);
         let mut baseline = ui
             .ctx()
             .data_mut(|d| d.remove_temp::<Preview>(checkpoint))
@@ -3548,7 +3548,7 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
                 customize(ui, &mut toolbar);
             }
         });
-        if toolbar != before.0 || floor != before.1 {
+        if toolbar != before.0 || floor != before.1 || arms != before.2 {
             baseline.get_or_insert(before);
         }
         if let Some(saved) = baseline {
@@ -3557,9 +3557,10 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
                     // Accept the live preview. Calibration and layout commands
                     // already own their own confirmations and undo records.
                 } else if ui.button(tr!("common-cancel")).clicked() {
-                    (toolbar, floor) = saved;
+                    (toolbar, floor, arms) = saved;
                 } else {
-                    ui.ctx().data_mut(|d| d.insert_temp(checkpoint, (saved, (toolbar.clone(), floor))));
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(checkpoint, (saved, (toolbar.clone(), floor, arms))));
                 }
             });
         }
