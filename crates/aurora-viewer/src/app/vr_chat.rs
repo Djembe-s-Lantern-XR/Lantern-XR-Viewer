@@ -3486,7 +3486,40 @@ fn tracking_controls(ui: &mut egui::Ui, arms: &mut ArmSettings, status: JointSta
             ui.label(tr!("ui-vr-arms-pitch-help"));
         }
     }
+    if arms.follow_arms && (arms.wrists || arms.steer_elbows) && arms.needs_joints() {
+        ui.separator();
+        ui.strong(tr!("ui-vr-bare-wrist"));
+        ui.label(tr!("ui-vr-bare-wrist-help"));
+        for (i, label) in [tr!("ui-vr-left-hand"), tr!("ui-vr-right-hand")].into_iter().enumerate() {
+            if matches!(arms.source[i], ArmSource::Controller | ArmSource::Animation) {
+                continue;
+            }
+            ui.push_id(("palm-trim", i), |ui| {
+                let trim = &mut arms.hand_trim_deg[i];
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(label);
+                    if ui.button(tr!("common-reset")).clicked() {
+                        *trim = [0; 3];
+                    }
+                });
+                for (angle, text) in trim
+                    .iter_mut()
+                    .zip([tr!("ui-vr-hand-pitch"), tr!("ui-vr-hand-yaw"), tr!("ui-vr-hand-roll")])
+                {
+                    ui.add(egui::Slider::new(angle, -180..=180).suffix("°").text(text));
+                }
+            });
+        }
+    }
     ui.checkbox(&mut arms.fingers, tr!("ui-vr-follow-digits"));
+    if arms.fingers && arms.needs_joints() {
+        ui.add(
+            egui::Slider::new(&mut arms.finger_spread, 0..=100)
+                .suffix("%")
+                .text(tr!("ui-vr-finger-spread")),
+        );
+        ui.label(tr!("ui-vr-finger-spread-help"));
+    }
     ui.label(tr!("ui-vr-digit-help"));
 }
 

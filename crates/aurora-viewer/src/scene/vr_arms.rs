@@ -6,6 +6,7 @@ use super::{anim::Rig, hand_ik};
 use crate::camera::VrView;
 mod fingers;
 use aurora_render::{JointFrame, SpatialFrame, SpatialPose};
+pub(super) use fingers::tip_offsets;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -29,6 +30,10 @@ pub(crate) struct ArmSettings {
     pub enabled: bool,
     pub strength: u8,
     pub wrist_pitch_deg: i16,
+    /// Per bare hand, in the measured palm's local axes. Controller grip
+    /// pitch remains a separate calibration in the controller frame.
+    pub hand_trim_deg: [[i16; 3]; 2],
+    pub finger_spread: u8,
     pub source: [Source; 2],
     pub follow_arms: bool,
     pub wrists: bool,
@@ -44,6 +49,8 @@ impl Default for ArmSettings {
             enabled: false,
             strength: 100,
             wrist_pitch_deg: -90,
+            hand_trim_deg: [[0; 3]; 2],
+            finger_spread: 100,
             source: [Source::Controller; 2],
             follow_arms: true,
             wrists: true,
@@ -56,6 +63,11 @@ impl Default for ArmSettings {
 }
 
 impl ArmSettings {
+    fn palm_trim(&self, i: usize) -> Quat {
+        let [pitch, yaw, roll] = self.hand_trim_deg[i].map(|a| f32::from(a.clamp(-180, 180)).to_radians());
+        Quat::from_rotation_x(pitch) * Quat::from_rotation_y(-yaw) * Quat::from_rotation_z(-roll)
+    }
+
     pub(crate) fn needs_joints(self) -> bool {
         self.enabled && (self.follow_arms || self.fingers) && self.source.iter().any(|s| matches!(s, Source::Auto | Source::Joints))
     }
@@ -151,7 +163,10 @@ impl Tracker {
                 digit.update(digits.and_then(|h| h.digits[n]), dt);
             }
             let sample = if from_joints {
-                joints.map(|h| h.palm)
+                joints.map(|h| SpatialPose {
+                    rotation: (h.palm.rotation * settings.palm_trim(i)).normalize(),
+                    ..h.palm
+                })
             } else {
                 grip.map(|mut g| {
                     g.rotation *= pitch;
@@ -268,8 +283,14 @@ impl Targets {
             Vec3::ZERO
         };
         let mut output = None;
+        let bones = fingers::Pose {
+            rig,
+            rotations,
+            positions,
+            scale,
+        };
         for (i, hand) in self.hands.iter().enumerate() {
-            fingers::apply(&hand.digits, i, rig, rotations, &mut output);
+            bones.apply(&hand.digits, i, self.settings.finger_spread, &mut output);
             if hand.blend <= 0.0 {
                 continue;
             }

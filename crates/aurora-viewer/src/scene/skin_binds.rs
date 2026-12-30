@@ -194,6 +194,7 @@ mod tests {
             pelvis: 0,
             tag_chain: Vec::new(),
             pose_joints: Default::default(),
+            finger_tips: Default::default(),
             skin_points: Default::default(),
         }
     }

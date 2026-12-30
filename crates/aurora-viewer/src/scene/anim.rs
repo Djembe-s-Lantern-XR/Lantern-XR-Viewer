@@ -100,6 +100,8 @@ pub struct Rig {
     /// Upright root-to-skull chain, including the Bento spine joints.
     pub(super) tag_chain: Vec<(usize, f32)>,
     pub(super) pose_joints: PoseJoints,
+    /// Last phalanges have no child joint from which to infer their axis.
+    pub(super) finger_tips: [[Vec3; 5]; 2],
     /// Body attachment points by name ("Nose", "Left Ear"…): the joint
     /// they hang from and their fixed transform below it (avatar_lad.xml).
     /// Filled by the avatar library, which reads the points.
@@ -200,6 +202,7 @@ impl Rig {
             pelvis,
             tag_chain,
             pose_joints: PoseJoints::default(),
+            finger_tips: super::vr_arms::tip_offsets(sk),
             skin_points: HashMap::new(),
         };
         rig.pose_joints = PoseJoints::of(&rig);

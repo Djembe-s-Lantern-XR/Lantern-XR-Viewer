@@ -359,6 +359,8 @@ mod tests {
         ws.arms.source = [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints];
         ws.arms.fingers = true;
         ws.arms.swivel = 75;
+        ws.arms.hand_trim_deg = [[11, -13, 23], [-5, 33, 0]];
+        ws.arms.finger_spread = 65;
         assert_eq!(ws.edit(PresetAction::Load, "Desk", ""), Some(true));
         ws.write(&path).unwrap();
         let saved = Workspace::read(&path).unwrap();
@@ -366,6 +368,8 @@ mod tests {
         assert_eq!(saved.arms.strength, 68);
         assert_eq!(saved.arms.wrist_pitch_deg, -65);
         assert_eq!(saved.arms.swivel, 75);
+        assert_eq!(saved.arms.hand_trim_deg, [[11, -13, 23], [-5, 33, 0]]);
+        assert_eq!(saved.arms.finger_spread, 65);
         assert_eq!(
             saved.arms.source,
             [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints]

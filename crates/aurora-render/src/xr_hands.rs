@@ -1,5 +1,5 @@
 //! Optional XR_EXT_hand_tracking. Keep handles and raw locations on the
-//! session thread. The pose consumer receives only palm pose and digit angles.
+//! session thread. The pose consumer receives only palm pose and segment directions.
 use crate::{JointFrame, JointHand, SpatialPose};
 use glam::{Mat3, Quat, Vec3};
 use openxr as xr;
@@ -98,24 +98,13 @@ fn retarget(p: &Points, side: f32) -> Option<JointHand> {
         position: wrist.lerp(middle, 0.68),
         rotation: Quat::from_mat3(&Mat3::from_cols(right, up, -forward)).normalize(),
     };
-    let digits = [2, 7, 12, 17, 22].map(|start| {
-        let thumb = start == 2;
-        let a = direction(p[start + 1]? - p[start]?)?;
-        let b = direction(p[start + 2]? - p[start + 1]?)?;
-        let c = direction(p[start + 3]? - p[start + 2]?)?;
-        // Measure base flexion separately from lateral spread. At a curled
-        // knuckle the spread projection vanishes, so fade it to neutral.
-        let rest = if thumb { 45.0 } else { 0.0 };
-        let spread = (a.dot(up).atan2(a.dot(forward)).to_degrees() - rest).clamp(-36.0, 36.0);
-        let inward = a.dot(right) * side;
-        let bend = |u: Vec3, v: Vec3| u.angle_between(v).to_degrees().clamp(0.0, 108.0).round() as i8;
-        Some([
-            inward.clamp(-1., 1.).asin().to_degrees().clamp(-12., 90.).round() as i8,
-            bend(a, b),
-            bend(b, c),
-            (spread * (1. - inward.abs())).round() as i8,
-        ])
-    });
+    // Signed directions preserve thumb opposition, spread and extension.
+    // No controller pitch or avatar bind-pose assumptions on the XR thread.
+    let segment = |i: usize| {
+        let v = direction(p[i + 1]? - p[i]?)?;
+        Some([v.dot(up), v.dot(forward), side * v.dot(right)].map(|x| (x * 127.).round() as i8))
+    };
+    let digits = [2, 7, 12, 17, 22].map(|i| Some([segment(i)?, segment(i + 1)?, segment(i + 2)?]));
     Some(JointHand { palm, digits })
 }
 
@@ -140,15 +129,31 @@ mod tests {
             let mut p = sample();
             let flat = retarget(&p, side).unwrap();
             assert!(flat.palm.rotation.dot(Quat::IDENTITY).abs() > 0.999);
-            assert_eq!(flat.digits[1], Some([0; 4]));
+            assert_eq!(flat.digits[1], Some([[0, 127, 0]; 3]));
             p[9] = Some(p[8].unwrap() + Vec3::X * side * 0.03);
             p[10] = Some(p[9].unwrap() + Vec3::Z * 0.02);
             p[20] = None;
             let bent = retarget(&p, side).unwrap();
-            assert_eq!(bent.digits[1], Some([0, 90, 90, 0]));
+            assert_eq!(bent.digits[1], Some([[0, 127, 0], [0, 0, 127], [0, -127, 0]]));
             assert!(bent.digits[3].is_none());
             assert!(bent.digits[4].is_some());
             assert_eq!(bent.palm, flat.palm);
+        }
+    }
+
+    #[test]
+    fn xr_hands_preserve_outward_extension_and_thumb_opposition_after_rigid_motion() {
+        let q = Quat::from_rotation_y(0.63) * Quat::from_rotation_x(-0.82);
+        for side in [-1., 1.] {
+            let mut p = sample();
+            p[9] = Some(p[8].unwrap() - Vec3::X * side * 0.02);
+            p[10] = Some(p[9].unwrap() - Vec3::X * side * 0.02);
+            p[5] = Some(p[4].unwrap() - Vec3::Y * 0.02);
+            let turned = p.map(|v| v.map(|x| q * x + Vec3::new(-0.32, 0.64, 0.08)));
+            let h = retarget(&turned, side).unwrap();
+            assert_eq!(h.digits[1].unwrap()[1], [0, 0, -127]);
+            assert_eq!(h.digits[0].unwrap()[2], [-127, 0, 0]);
+            assert!(h.palm.rotation.dot(q).abs() > 0.99999);
         }
     }
 

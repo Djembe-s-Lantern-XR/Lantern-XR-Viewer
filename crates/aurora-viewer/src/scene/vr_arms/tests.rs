@@ -317,7 +317,7 @@ fn optical(f: &SpatialFrame) -> aurora_render::JointHand {
             rotation: Quat::IDENTITY,
             position: f.hands[0].grip.unwrap().position + Vec3::Y * 0.04,
         },
-        digits: [Some([45, 65, 40, 5]); 5],
+        digits: [Some([[6, 90, 90], [0, -43, 119], [0, -110, 64]]); 5],
     }
 }
 
@@ -423,4 +423,136 @@ fn animated_wrist_keeps_the_authored_local_rotation() {
         let w = rig.names[side[2]];
         assert!(rotated[w].dot(rig.local_rot[w]).abs() > 0.99999);
     }
+}
+
+#[test]
+fn bare_wrist_alignment_is_local_per_hand_and_never_changes_grip_calibration() {
+    let mut f = frame(Instant::now());
+    let mut t = Tracker::default();
+    let mut hand = optical(&f);
+    hand.palm.rotation = Quat::from_rotation_y(0.74);
+    f.joints = JointFrame::Sampling([Some(hand); 2]);
+    let mut settings = ArmSettings {
+        source: [Source::Joints; 2],
+        ..original_alignment()
+    };
+    step(&mut t, &mut f, settings);
+    let palms = t.hands;
+    settings.hand_trim_deg = [[30, 0, 0], [0, 25, -45]];
+    step(&mut t, &mut f, settings);
+    let adjustments = [
+        Quat::from_rotation_x(30f32.to_radians()),
+        Quat::from_rotation_y(-25f32.to_radians()) * Quat::from_rotation_z(45f32.to_radians()),
+    ];
+    for (i, q) in adjustments.into_iter().enumerate() {
+        assert_eq!(t.hands[i].pose.position, palms[i].pose.position);
+        assert!(t.hands[i].pose.rotation.dot(palms[i].pose.rotation * q).abs() > 0.99999);
+    }
+    settings.hand_trim_deg[0] = [0; 3];
+    let right = t.hands[1].pose;
+    step(&mut t, &mut f, settings);
+    assert_eq!(palms[0].pose, t.hands[0].pose);
+    assert_eq!(right, t.hands[1].pose);
+    settings.source = [Source::Controller, Source::Auto];
+    settings.wrist_pitch_deg = -41;
+    step(&mut t, &mut f, settings);
+    let controller = t.hands;
+    settings.hand_trim_deg = [[70, -18, 45]; 2];
+    step(&mut t, &mut f, settings);
+    assert_eq!(controller.map(|h| h.pose), t.hands.map(|h| h.pose));
+}
+
+fn digit_directions(rig: &Rig, joints: [[i8; 3]; 3], spread: u8, name: &str, index: usize) -> [[Vec3; 3]; 2] {
+    let mut f = frame(Instant::now());
+    let mut t = Tracker::default();
+    let mut hand = optical(&f);
+    hand.digits = [None; 5];
+    hand.digits[index] = Some(joints);
+    f.joints = JointFrame::Sampling([Some(hand); 2]);
+    step(
+        &mut t,
+        &mut f,
+        ArmSettings {
+            enabled: true,
+            follow_arms: false,
+            source: [Source::Joints; 2],
+            fingers: true,
+            finger_spread: spread,
+            ..Default::default()
+        },
+    );
+    let rotations = solve(&t, Mat4::IDENTITY, rig).unwrap();
+    let world = rig.world_with(&rotations, Vec3::ZERO, &rig.local_pos, &rig.scale);
+    std::array::from_fn(|i| {
+        let side = if i == 0 { "Left" } else { "Right" };
+        let wrist = world[rig.names[&format!("mWrist{side}")]].inverse();
+        let [a, b, c] = [1, 2, 3].map(|j| wrist * world[rig.names[&format!("mHand{name}{j}{side}")]]);
+        let point = |m: Mat4| m.w_axis.truncate();
+        [
+            point(b) - point(a),
+            point(c) - point(b),
+            c.transform_vector3(rig.finger_tips[i][index]),
+        ]
+        .map(Vec3::normalize)
+    })
+}
+
+#[test]
+fn flat_hand_cancels_bind_fan_including_pinkies_and_tip_segments() {
+    let mut rig = rig();
+    // Also exercise shape overrides with a non-uniform parent scale.
+    let index = rig.names["mHandIndex1Right"];
+    rig.scale[index] = Vec3::new(1.4, 0.87, 1.1);
+    let pinky = rig.names["mHandPinky2Left"];
+    rig.local_pos[pinky].x -= 0.006;
+    for (digit, name) in ["Index", "Middle", "Ring", "Pinky"].into_iter().enumerate() {
+        let directions = digit_directions(&rig, [[0, 127, 0]; 3], 100, name, digit + 1);
+        for (chain, side) in directions.into_iter().zip([1., -1.]) {
+            for v in chain {
+                assert!(v.dot(Vec3::Y * side) > 0.9999, "{name} {v:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_bends_follow_the_palm_on_both_sides_and_release_extension() {
+    let rig = rig();
+    for (digit, name) in ["Index", "Middle", "Ring", "Pinky"].into_iter().enumerate() {
+        let folded = digit_directions(&rig, [[0, 127, 0], [0, 0, 127], [0, -127, 0]], 100, name, digit + 1);
+        for ([first, second, third], side) in folded.into_iter().zip([1., -1.]) {
+            assert!(first.y * side > 0.999);
+            assert!(second.z < -0.999);
+            assert!(third.y * side < -0.999);
+        }
+        let extended = digit_directions(&rig, [[0, 127, 0], [0, 125, -20], [0, 121, -38]], 100, name, digit + 1);
+        for [_, second, third] in extended {
+            assert!(second.z > 0. && second.z < 0.11);
+            assert!(third.z > second.z && third.z < 0.23);
+        }
+    }
+}
+
+#[test]
+fn spread_slider_can_close_a_fan_while_thumbs_keep_their_opposition() {
+    let rig = rig();
+    for [v, _, _] in digit_directions(&rig, [[48, 118, 0]; 3], 100, "Index", 1) {
+        assert!((v.x - 0.377).abs() < 0.01);
+    }
+    for [v, _, _] in digit_directions(&rig, [[48, 118, 0]; 3], 0, "Index", 1) {
+        assert!(v.x.abs() < 0.001);
+    }
+    let thumb = [[90, 90, 0], [0, 90, 90], [-90, 0, 90]];
+    for [a, b, c] in digit_directions(&rig, thumb, 0, "Thumb", 0) {
+        assert!(a.x > 0.7 && b.z < -0.7 && c.x < -0.7 && c.z < -0.7);
+    }
+}
+
+#[test]
+fn legacy_arm_settings_do_not_add_wrist_trim() {
+    let old: ArmSettings =
+        serde_json::from_str(r#"{"enabled":true,"wrist_pitch_deg":-63,"source":["joints","controller"],"fingers":true}"#).unwrap();
+    assert_eq!(old.wrist_pitch_deg, -63);
+    assert_eq!(old.hand_trim_deg, [[0; 3]; 2]);
+    assert_eq!(old.finger_spread, 100);
 }

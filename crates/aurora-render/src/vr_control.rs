@@ -112,9 +112,10 @@ pub struct VrHand {
 #[derive(Clone, Copy, Debug)]
 pub struct JointHand {
     pub palm: SpatialPose,
-    /// Thumb through little finger. Flexion in degrees, then signed splay.
-    /// A missing digit falls back to animation independently.
-    pub digits: [Option<[i8; 4]>; 5],
+    /// Thumb through little finger, proximal to distal. Unit segment
+    /// directions in the palm frame (thumbward, forward, inward), scaled
+    /// by 127. A missing digit falls back to animation independently.
+    pub digits: [Option<[[i8; 3]; 3]>; 5],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
