@@ -124,13 +124,13 @@ fn out_of_reach_does_not_stretch_and_release_is_independent() {
 #[test]
 fn no_stale_pose_on_disable_exit_focus_loss_flycam_or_origin_change() {
     let first = Some(VrView::FirstPerson);
-    for (mode, origin, revision, strength, rebased) in [
-        (first, Some(7), 3, 0, false),
-        (None, Some(7), 3, original_alignment(), false),
-        (Some(VrView::Flycam), Some(7), 3, original_alignment(), false),
-        (first, Some(8), 3, 100, false),
-        (first, Some(7), 4, 100, false),
-        (first, Some(7), 3, original_alignment(), true),
+    for (mode, origin, revision, enabled, rebased) in [
+        (first, Some(7), 3, false, false),
+        (None, Some(7), 3, true, false),
+        (Some(VrView::Flycam), Some(7), 3, true, false),
+        (first, Some(8), 3, true, false),
+        (first, Some(7), 4, true, false),
+        (first, Some(7), 3, true, true),
     ] {
         let mut f = frame(Instant::now());
         let mut t = drive(VrView::FirstPerson, &mut f);
@@ -142,7 +142,7 @@ fn no_stale_pose_on_disable_exit_focus_loss_flycam_or_origin_change() {
             origin,
             revision,
             ArmSettings {
-                enabled: strength != 0,
+                enabled,
                 ..original_alignment()
             },
             f.sampled,
