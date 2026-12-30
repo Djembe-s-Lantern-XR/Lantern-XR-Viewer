@@ -18608,6 +18608,7 @@ ui-vr-hud-pages = 2 ページのテスト HUD
 ui-vr-grip-menu = グリップでメニューを開く
 ui-vr-arms = コントローラーで自分のアバターの腕を動かす
 ui-vr-arms-strength = 腕の追従の強さ
+ui-vr-notices-cleared = { $count } 件を消去しました。確認が必要な通知は { $kept } 件です。
 ui-vr-arms-pitch = 手首の傾き
 ui-vr-arms-pitch-help = 両方のコントローラーを正面に向けます。角度を小さくすると指先が下がります。0°で元の向きに戻ります。
 ui-vr-arms-help = この動きは自分にだけ見えます。一人称視点で腕を見るにはマウスルック時のアバター表示を有効にしてください。フリーカメラでは通常のアニメーションを使います。

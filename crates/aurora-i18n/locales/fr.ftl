@@ -18951,6 +18951,7 @@ ui-vr-hud-pages = HUD de test à deux pages
 ui-vr-grip-menu = Ouvrir les menus avec la poignée
 ui-vr-arms = Bouger les bras de mon avatar avec les manettes
 ui-vr-arms-strength = Intensité du suivi des bras
+ui-vr-notices-cleared = Notifications effacées : { $count }. À examiner : { $kept }.
 ui-vr-arms-pitch = Inclinaison des poignets
 ui-vr-arms-pitch-help = Tenez les deux manettes droit devant vous. Diminuez l’angle pour abaisser le bout des doigts. Choisissez 0° pour l’alignement initial.
 ui-vr-arms-help = Vous seul voyez ces mouvements. Affichez votre avatar en vue subjective pour voir vos bras. La caméra libre conserve les animations habituelles.

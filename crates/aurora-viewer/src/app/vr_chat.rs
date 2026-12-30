@@ -65,6 +65,7 @@ struct Status {
     pending: usize,
     filter: u8,
     history_query: String,
+    clear_feedback: Option<(Instant, usize, usize)>,
     history_actions: Vec<crate::ui::notification_center::Ask>,
     unread: usize,
     sitting: bool,
@@ -2664,6 +2665,16 @@ impl State {
                                             world.notifications.list.retain(|n| !n.read || n.interactive());
                                             prompt_ui.retain(|n| !n.read || n.interactive());
                                         }
+                                        if self.status.filter != 3 {
+                                            notices::clear_button(
+                                                ui,
+                                                &mut world.notifications,
+                                                &mut prompt_ui,
+                                                &mut self.status.clear_feedback,
+                                            );
+                                        }
+                                    });
+                                    ui.horizontal_wrapped(|ui| {
                                         for (i, label) in
                                             [tr!("ui-xr-all"), tr!("ui-xr-notices"), tr!("ui-xr-requests"), tr!("ui-xr-history")]
                                                 .into_iter()
@@ -2671,16 +2682,13 @@ impl State {
                                         {
                                             ui.selectable_value(&mut self.status.filter, i as u8, label);
                                         }
-                                        if self.status.filter != 3
-                                            && ui
-                                                .button(tr!("ui-notifications-clear-all"))
-                                                .on_hover_text(tr!("ui-notifications-clear-notifications-that-are-not-awaiting-a-response"))
-                                                .clicked()
-                                        {
-                                            world.notifications.clear_info();
-                                            prompt_ui.retain(|n| n.interactive());
-                                        }
-                                    })
+                                    });
+                                    if let Some((when, cleared, kept)) = self.status.clear_feedback
+                                        && when.elapsed() < Duration::from_secs(4)
+                                        && self.status.filter != 3
+                                    {
+                                        ui.label(tr!("ui-vr-notices-cleared", count = cleared, kept = kept));
+                                    }
                                 });
                                 if self.status.filter == 3 {
                                     let mut history = std::mem::take(&mut world.notification_history);

@@ -335,6 +335,28 @@ pub(super) struct Delivery {
     pub preview: Option<(&'static str, Instant)>,
     was_active: bool,
 }
+/// Use the same dismissal and history policy as the desktop notification
+/// centre. Rebuild the frame's cards immediately so a removed item cannot
+/// receive the same click or reappear when the editor state is copied back.
+pub(super) fn clear_button(
+    ui: &mut egui::Ui,
+    list: &mut crate::world::notifications::Notifications,
+    cards: &mut Vec<Notification>,
+    feedback: &mut Option<(Instant, usize, usize)>,
+) -> egui::Response {
+    let button = ui
+        .add_sized([100.0, 38.0], egui::Button::new(tr!("ui-notifications-clear-all")))
+        .on_hover_text(tr!("ui-notifications-clear-all-tip"));
+    if button.clicked() {
+        let before = cards.len();
+        list.clear_all();
+        cards.clear();
+        cards.extend(list.list.iter().filter(|n| !n.transient || n.interactive()).cloned());
+        *feedback = Some((Instant::now(), before.saturating_sub(cards.len()), cards.len()));
+    }
+    button
+}
+
 impl Status {
     pub(super) fn inbox(&mut self, w: &World, t: &super::vr_workspace_file::Toolbar) -> bool {
         let o = &t.notices;
@@ -517,6 +539,61 @@ pub(super) fn auto_present(layout: &mut super::Layout, requested: bool) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vr_clear_all_click_uses_native_history_and_keeps_unanswered_teleports() {
+        let ctx = egui::Context::default();
+        let mut list = crate::world::notifications::Notifications::default();
+        super::super::demo_requests(&mut list);
+        list.push(Kind::Info, "Test", "", Data::None);
+        list.push(
+            Kind::Group,
+            "Invitation",
+            "",
+            Data::Group {
+                group: Uuid::from_u128(1),
+                tx: Uuid::from_u128(2),
+                offline: false,
+                fee: 0,
+                confirming: false,
+            },
+        );
+        let mut cards = list.list.clone();
+        let mut feedback = None;
+        let mut pass = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 650.))),
+                events,
+                ..Default::default()
+            };
+            let mut pos = egui::Pos2::ZERO;
+            crate::ui::login::test_output(ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    pos = clear_button(ui, &mut list, &mut cards, &mut feedback).rect.center();
+                });
+            }));
+            pos
+        };
+        pass(vec![]);
+        let pos = pass(vec![]);
+        for pressed in [true, false] {
+            pass(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ]);
+        }
+        assert!(matches!(feedback, Some((_, 2, 3))));
+        assert_eq!(cards.len(), 3);
+        assert_eq!(list.list.len(), 3);
+        assert!(cards.iter().all(Notification::kept_by_clear_all));
+        assert!(!list.clearable());
+        assert_eq!(list.take_departures().len(), 2);
+    }
+
     #[test]
     fn vr_1061_notification_delivery_never_changes_pin_or_minimized_state() {
         let mut l = super::super::default_layout(PROMPTS, [0.; 2]);
