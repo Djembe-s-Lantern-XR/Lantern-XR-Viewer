@@ -49,6 +49,7 @@ try {
         try {
             if ($s.Heavy -and -not $slot) { $slot = Enter-BuildSlot }
             Write-Host "==> $($s.Name)" -ForegroundColor Cyan
+            if ($s.Name -eq 'Tests' -and $env:OS -eq 'Windows_NT') { & "$PSScriptRoot/../beta/Check-Idle.ps1" }
             & $s.Run
             if ($LASTEXITCODE -ne 0) { $failed = $true }
         } catch {

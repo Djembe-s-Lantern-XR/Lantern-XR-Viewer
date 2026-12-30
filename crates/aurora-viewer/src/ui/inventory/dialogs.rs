@@ -1695,6 +1695,74 @@ mod tests {
         assert!(st.dialog.is_none());
     }
 
+    #[test]
+    fn vr_existing_inventory_previews_and_animation_buttons_use_xr_viewports() {
+        let ctx = egui::Context::default();
+        let palette = crate::theme::Theme::default().palette();
+        crate::theme::Theme::default().apply(&ctx, 1.);
+        let _ = crate::ui::fonts::apply(&ctx, crate::ui::fonts::DEFAULT);
+        for kind in [20, 20, 7, 0, 1] {
+            let (mut inv, mut st) = note_fixture();
+            let item = st.preview.unwrap();
+            let asset = inv.items[&item].asset_id;
+            inv.items.get_mut(&item).unwrap().asset_type = kind;
+            let id = egui::Id::unique(crate::ui::inventory::document::preview_window_id(st.ui_id, item, kind));
+            let frame = |st: &mut InventoryUi, events| {
+                let mut actions = vec![];
+                let out = crate::outside::xr_fixture(&ctx, id, events, |ctx| {
+                    preview(
+                        ctx,
+                        &palette,
+                        &Icons::default(),
+                        &inv,
+                        &inv,
+                        st,
+                        &Default::default(),
+                        &mut InventoryPreferences::default(),
+                        &Default::default(),
+                        0,
+                        &mut actions,
+                    );
+                });
+                (out, actions)
+            };
+            for _ in 0..3 {
+                assert!(!frame(&mut st, vec![]).0.shapes.is_empty());
+            }
+            if kind != 20 {
+                continue;
+            }
+            for (label, local, start) in [
+                (aurora_i18n::tr!("common-play-locally"), true, true),
+                (aurora_i18n::tr!("ui-inventory-dialogs-play-for-everyone"), false, true),
+                (aurora_i18n::tr!("common-stop"), false, false),
+            ] {
+                if !start {
+                    st.plays.push(crate::ui::inventory::plays::PreviewPlay::new(asset, false));
+                }
+                let pos = label_center(&frame(&mut st, vec![]).0, label);
+                frame(&mut st, vec![egui::Event::PointerMoved(pos)]);
+                for pressed in [true, false] {
+                    let (_, actions) = frame(
+                        &mut st,
+                        vec![egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Default::default(),
+                        }],
+                    );
+                    if !pressed {
+                        assert!(
+                            actions.iter().any(
+                                |a| matches!(a,InvAction::Animation{asset:id,local:l,start:s} if *id==asset && *l==local && *s==start)
+                            )
+                        );
+                    }
+                }
+            }
+        }
+    }
     fn label_center(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
         output
             .shapes

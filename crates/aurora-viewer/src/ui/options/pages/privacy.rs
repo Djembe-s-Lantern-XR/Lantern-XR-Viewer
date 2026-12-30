@@ -271,6 +271,14 @@ pub(super) fn page(cx: &mut Cx) {
     // What the crash window does with a report: a public GitHub issue in
     // the tester's name (crash/github.rs), never sent elsewhere.
     cx.group(tr!("ui-options-crash-reports"), |cx| {
+        if aurora_version::PERSONAL_BUILD {
+            cx.link_as("privacy.beta_reports")
+                .row(tr!("lx-beta-local"), tr!("lx-beta-local-help"), &Nothing, |ui, _| {
+                    ui.label(tr!("crash-reports-never"));
+                    false
+                });
+            return;
+        }
         use crate::settings::CrashReports;
         cx.keywords("GitHub").choice(
             tr!("ui-options-crash-reports-send"),

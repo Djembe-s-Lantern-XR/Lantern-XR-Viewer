@@ -36,6 +36,12 @@ impl EguiShadow {
         }
     }
 
+    /// An XR viewport has a separate painter. Fetch only the full images its
+    /// meshes use, without copying every managed texture for every window.
+    pub fn panel_image(&self, id: TextureId) -> Option<ImageDelta> {
+        self.images.get(&id).cloned()
+    }
+
     /// Every texture whole, as the delta of a renderer that has none (the
     /// frame's own delta is in the copy already), and what it frees.
     pub fn replay(&self, mut frame: TexturesDelta) -> TexturesDelta {

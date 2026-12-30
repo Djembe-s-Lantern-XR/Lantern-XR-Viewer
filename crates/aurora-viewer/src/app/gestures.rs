@@ -53,6 +53,46 @@ pub(super) struct State {
     known_items: BTreeSet<Uuid>,
     /// Our voice's gesticulation step (#3476).
     voice: crate::gestures::voice_level::VoiceGesticulation,
+    mouth: MouthMotion,
+}
+
+// Keep the normal level-change trigger. While the same level persists,
+// only a finished, pure animation can be started again. Never replay a
+// chat command, sound, stop sequence, wait or changed inventory asset.
+#[derive(Default)]
+struct MouthMotion {
+    last: Option<(Uuid, Uuid, Instant)>,
+}
+impl MouthMotion {
+    fn animation(definition: &Gesture) -> Option<Uuid> {
+        match definition.steps.as_slice() {
+            [Step::Animation { asset, flags: 0, .. }] if !asset.is_nil() => Some(*asset),
+            _ => None,
+        }
+    }
+    fn start(&mut self, manager: &Manager, item: Uuid, now: Instant) {
+        self.last = manager
+            .entries
+            .get(&item)
+            .and_then(|e| Self::animation(&e.definition))
+            .map(|anim| (item, anim, now));
+    }
+    fn resume(&mut self, manager: &Manager, now: Instant, speaking: bool) -> Option<Uuid> {
+        let (item, anim, started) = self.last?;
+        if !speaking || !manager.enabled || !manager.active.contains(&item) {
+            self.last = None;
+            return None;
+        }
+        if now.saturating_duration_since(started) < std::time::Duration::from_millis(650) || manager.is_playing(item) {
+            return None;
+        }
+        let same = manager
+            .entries
+            .get(&item)
+            .is_some_and(|e| Self::animation(&e.definition) == Some(anim));
+        self.last = same.then_some((item, anim, now));
+        same.then_some(item)
+    }
 }
 
 #[derive(Default)]
@@ -244,6 +284,18 @@ impl App {
         self.gesture_state.manager.changed();
         if on {
             let changed = self.gesture_state.manager.active.insert(id);
+            // Warm the same asset the normal play path would request, so
+            // the first syllable need not wait for an animation download.
+            if let Some(entry) = self.gesture_state.manager.entries.get(&id)
+                && crate::gestures::voice_level::TRIGGERS
+                    .iter()
+                    .any(|t| t.eq_ignore_ascii_case(&entry.definition.trigger))
+                && let Some(anim) = MouthMotion::animation(&entry.definition)
+                && self.gesture_state.manager.enabled
+                && gesture_allowed(&self.world.rlva)
+            {
+                self.scene.anims.preload_gesture(&anim, &self.net.fetcher);
+            }
             if changed
                 && inform
                 && let Some(entry) = self.gesture_state.manager.entries.get(&id)
@@ -308,12 +360,28 @@ impl App {
     /// voice, or a call without ShowVoiceVisualizersInCalls): the step is
     /// then kept as it is, as the Second Life viewer skips the whole update.
     pub(super) fn voice_gesticulate(&mut self, own: Option<(f32, bool)>) {
+        let state = &mut self.gesture_state;
         let Some((level, speaking)) = own else {
+            state.mouth.last = None;
             return;
         };
-        if let Some(trigger) = self.gesture_state.voice.update(Instant::now(), speaking, level)
-            && let (_, Some(id)) = self.gesture_state.manager.revise(trigger)
-        {
+        let now = Instant::now();
+        let allowed = state.manager.enabled && gesture_allowed(&self.world.rlva);
+        if let Some(trigger) = state.voice.update(now, speaking, level) {
+            state.mouth.last = None;
+            if !allowed {
+                return;
+            }
+            let (_, found) = state.manager.revise(trigger);
+            if let Some(id) = found {
+                state.mouth.start(&state.manager, id, now);
+                log::debug!("Voice level transition matched, animation only={}", state.mouth.last.is_some());
+                self.gesture_play(id, None);
+            } else {
+                log::debug!("Voice level transition without matching active gesture");
+            }
+        } else if let Some(id) = state.mouth.resume(&state.manager, now, allowed && speaking) {
+            log::debug!("Continuing completed voice animation");
             self.gesture_play(id, None);
         }
     }
@@ -1327,6 +1395,57 @@ mod tests {
     /// A gesture's commands to worn scripts (#952): its chat steps run in
     /// one step, in their order, each on its own channel, the minus sign of
     /// a negative channel kept (sent as a dialog answer by aurora-net).
+    #[test]
+    fn vr1071_steady_speech_resumes_only_completed_animations() {
+        use std::time::Duration;
+        let now = Instant::now();
+        let later = now + Duration::from_millis(700);
+        let item = Uuid::from_u128(5);
+        let anim = Uuid::from_u128(6);
+        let mut manager = Manager::default();
+        let mut motion = MouthMotion::default();
+        let mut definition = Gesture {
+            trigger: "/voicelevel2".into(),
+            steps: vec![Step::Animation {
+                name: String::new(),
+                asset: anim,
+                flags: 0,
+            }],
+            ..Default::default()
+        };
+        manager.active.insert(item);
+        manager.entries.insert(
+            item,
+            Entry {
+                asset: Uuid::from_u128(7),
+                definition: definition.clone(),
+            },
+        );
+        motion.start(&manager, item, now);
+        manager.play(item, definition.clone(), None);
+        assert!(matches!(&manager.tick(now, &BTreeSet::new())[..], [Effect::Animation(_, true)]));
+        manager.tick(now, &BTreeSet::from([anim]));
+        assert_eq!(motion.resume(&manager, later, true), None);
+        manager.tick(later, &BTreeSet::new());
+        assert_eq!(motion.resume(&manager, later, true), Some(item));
+        assert_eq!(motion.resume(&manager, later + Duration::from_millis(10), true), None);
+        assert_eq!(motion.resume(&manager, later, false), None);
+        assert_eq!(motion.resume(&manager, later + Duration::from_secs(1), true), None);
+        motion.start(&manager, item, now);
+        manager.active.clear();
+        assert_eq!(motion.resume(&manager, later, true), None);
+        manager.active.insert(item);
+        motion.start(&manager, item, now);
+        definition.steps.push(Step::Chat {
+            text: String::new(),
+            flags: 0,
+        });
+        manager.entries.get_mut(&item).unwrap().definition = definition;
+        assert_eq!(motion.resume(&manager, later, true), None);
+        motion.start(&manager, item, now);
+        assert!(motion.last.is_none());
+    }
+
     #[test]
     fn channel_chat_steps_run_in_order_on_their_channels() {
         let mut manager = Manager::default();

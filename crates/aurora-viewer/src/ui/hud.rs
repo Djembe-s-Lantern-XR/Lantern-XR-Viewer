@@ -267,9 +267,36 @@ pub fn hover_text_title(world: &World, id: uuid::Uuid) -> Option<String> {
 /// under the interface.
 pub fn draw_attachments(ctx: &egui::Context, world: &World, scene: &Scene) {
     let Some(view) = scene.lists.hud_view else { return };
-    let own = world.objects.index_of_uuid(&world.agent_id);
     let ppp = ctx.pixels_per_point();
     let painter = ctx.layer_painter(egui::LayerId::background());
+    for label in attachment_labels(world, scene, view) {
+        label.paint(&painter, Pos2::new(label.pixel[0] / ppp, label.pixel[1] / ppp), 1., view.zoom);
+    }
+}
+
+pub(crate) struct AttachmentLabel {
+    pub index: usize,
+    pub pixel: [f32; 2],
+    text: String,
+    scale: f32,
+    color: Color32,
+}
+impl AttachmentLabel {
+    pub fn paint(&self, painter: &egui::Painter, point: Pos2, magnification: f32, zoom: f32) {
+        super::floating_text::paint(
+            painter,
+            self.text.clone(),
+            point,
+            12. * self.scale * magnification,
+            self.color,
+            zoom,
+            None,
+        );
+    }
+}
+pub(crate) fn attachment_labels(world: &World, scene: &Scene, view: aurora_render::HudView) -> Vec<AttachmentLabel> {
+    let mut result = Vec::new();
+    let own = world.objects.index_of_uuid(&world.agent_id);
     let now = Instant::now();
     let mut labels = Vec::new();
     for (idx, o) in world.objects.texted() {
@@ -291,15 +318,18 @@ pub fn draw_attachments(ctx: &egui::Context, world: &World, scene: &Scene) {
         // HUD text is never frustum-culled: an off-screen anchor can still
         // have visible letters. Use the attachment geometry's projection.
         let [x, y] = view.pixel(pos + Vec3::Z * o.scale.z * scale * 0.6);
-        let point = Pos2::new(x / ppp, y / ppp);
-        if !point.is_finite() {
-            continue;
+        if x.is_finite() && y.is_finite() {
+            let [r, g, b, a] = o.text_color;
+            result.push(AttachmentLabel {
+                index: idx,
+                pixel: [x, y],
+                text: hover_text(world, o.full_id, true, &o.text),
+                scale,
+                color: Color32::from_rgba_unmultiplied(r, g, b, a),
+            });
         }
-        let c = o.text_color;
-        let color = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-        let text = hover_text(world, o.full_id, true, &o.text);
-        super::floating_text::paint(&painter, text, point, 12.0 * scale, color, view.zoom, None);
     }
+    result
 }
 
 /// The name plate style of the avatar tags (`ui::nameplate`): what the

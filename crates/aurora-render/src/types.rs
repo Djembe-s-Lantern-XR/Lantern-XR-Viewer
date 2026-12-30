@@ -1038,9 +1038,14 @@ impl DrawLists {
 
     /// Remove viewer dressing while retaining geometry, particles and required vision restrictions.
     pub(crate) fn strip_viewer_overlays(&mut self) {
-        self.hud_view = None;
-        self.hud_opaque.clear();
-        self.hud_blend.clear();
+        self.strip_overlays(false, false);
+    }
+    pub(crate) fn strip_overlays(&mut self, keep_hud: bool, stereo: bool) {
+        if !keep_hud {
+            self.hud_view = None;
+            self.hud_opaque.clear();
+            self.hud_blend.clear();
+        }
         self.hud_debug_red.clear();
         self.hud_debug_blue.clear();
         self.creation_preview.clear();
@@ -1051,10 +1056,17 @@ impl DrawLists {
         self.debug_yellow.clear();
         self.land_overlay.clear();
         self.clear_object_highlights();
-        self.select_faces.clear();
-        self.hud_select_faces.clear();
-        self.select_pattern.clear();
-        self.hud_select_pattern.clear();
+        // Unlike an independent camera, both tracked eyes are editing views.
+        // Keep native depth-tested TE masks and pattern draws, including the
+        // hidden faces the scene made pickable. Never forward desktop HUD art.
+        if !stereo || self.select_pattern.is_empty() {
+            self.select_faces.clear();
+            self.select_pattern.clear();
+        }
+        if !stereo || !keep_hud || self.hud_select_pattern.is_empty() {
+            self.hud_select_faces.clear();
+            self.hud_select_pattern.clear();
+        }
         self.part_faces.clear();
         self.fit_garment.clear();
         self.fit_body.clear();
@@ -2812,6 +2824,15 @@ pub struct PhotoJob {
     pub pixels: u64,
 }
 
+/// One native attachment linkset in its VR presentation space.
+#[derive(Debug, Clone)]
+pub struct VrHudBatch {
+    pub anchor: crate::SpatialPose,
+    pub in_room: bool,
+    pub local: Mat4,
+    pub opaque: Vec<DrawCmd>,
+    pub blend: Vec<DrawCmd>,
+}
 /// Camera and environment for one frame.
 #[derive(Debug, Clone)]
 pub struct FrameParams {
@@ -2852,6 +2873,13 @@ pub struct FrameParams {
     pub view: Mat4,
     /// VR pivot policy; ignored by the desktop renderer.
     pub vr_rig: crate::stereo_view::RigMode,
+    /// Latest formatted Nearby Chat rows for the compositor-only VR panel.
+    pub vr_hud: Option<std::sync::Arc<[VrHudBatch]>>,
+    pub vr_hud_clip: Option<Mat4>,
+    /// Native manipulation primitives in region coordinates, never mirrored.
+    pub vr_edit: Option<std::sync::Arc<crate::vr_portal::Mesh>>,
+    pub vr_mirror: bool,
+    pub vr_chat: Vec<(crate::VrWindowId, std::sync::Arc<crate::VrPanelMailbox>)>,
     /// Region-local coordinate identity for feedback consumed by locomotion.
     pub vr_origin: Option<u64>,
     pub vr_revision: u64,
@@ -4104,6 +4132,26 @@ mod tests {
         assert!((depth(Vec3::new(face + 10.0, 0.0, 0.0)).z - 1.0).abs() < 1e-3);
         let mid = depth(Vec3::new(5.0, 0.0, 0.0));
         assert!(mid.x.abs() < 1e-4 && mid.y.abs() < 1e-4 && mid.z > 0.0 && mid.z < 1.0, "{mid:?}");
+    }
+
+    #[test]
+    fn vr108_native_face_pattern_survives_both_eyes_only() {
+        let mut left = DrawLists::default();
+        left.select_pattern.extend([cmd(1), cmd(12), cmd(87)]);
+        left.select_faces.extend([cmd(1), cmd(12)]);
+        left.hud_select_pattern.push(cmd(2));
+        left.strip_overlays(false, true);
+        let mut right = DrawLists::default();
+        right.copy_from(&left);
+        for eye in [&left, &right] {
+            assert_eq!(eye.select_pattern.iter().map(|draw| draw.record).collect::<Vec<_>>(), [1, 12, 87]);
+            assert_eq!(eye.select_faces.len(), 2);
+            assert!(eye.hud_select_pattern.is_empty());
+        }
+        left.strip_viewer_overlays();
+        assert!(left.select_pattern.is_empty() && left.select_faces.is_empty());
+        right.copy_from(&left);
+        assert!(right.select_pattern.is_empty() && right.select_faces.is_empty());
     }
 
     fn cmd(record: u32) -> DrawCmd {

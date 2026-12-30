@@ -1,8 +1,5 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: Feature request
-    url: https://feedback.aurora-viewer.org
-    about: Suggest a feature or an improvement, and vote for the ideas of others, on our feedback board.
-  - name: Security vulnerability
-    url: https://github.com/Aurora-Viewer/Aurora-Viewer/security/advisories/new
-    about: Report a security problem privately to the maintainers; never in a public issue. See SECURITY.md.
+  - name: Security and privacy
+    url: https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/SECURITY.md
+    about: Read the confidential reporting options before describing a sensitive issue.

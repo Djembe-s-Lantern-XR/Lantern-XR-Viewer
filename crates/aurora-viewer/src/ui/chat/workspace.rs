@@ -448,6 +448,13 @@ pub(super) fn drops(
     kind: Option<sidebar::Kind>,
     actions: &mut Vec<ConvAction>,
 ) {
+    let to = st.selected.filter(|_| kind == Some(sidebar::Kind::Private));
+    if let Some(items) = crate::app::vr_chat::click::conversation_drop(ui, pane, to, p)
+        && let Some(to) = to
+    {
+        actions.push(ConvAction::GiveItems { to, items });
+        return;
+    }
     if kind == Some(sidebar::Kind::Private) && give_demo().is_some() {
         ui.ctx().data_mut(|d| d.insert_temp(give_demo_id(), pane));
     }

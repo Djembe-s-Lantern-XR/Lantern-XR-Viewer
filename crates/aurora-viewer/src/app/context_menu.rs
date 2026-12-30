@@ -231,6 +231,10 @@ impl App {
         let Some((picked, point)) = self.menu_pick() else {
             return;
         };
+        self.menu_at_pick(picked, point);
+    }
+
+    pub(super) fn menu_at_pick(&mut self, picked: Option<usize>, point: Vec3) {
         // the copies of us (the animation editor's mirror, the Fit lab's
         // mannequins) are no one: no menu on them nor
         // on what it wears

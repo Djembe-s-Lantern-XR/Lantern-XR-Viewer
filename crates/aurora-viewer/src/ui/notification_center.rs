@@ -824,7 +824,7 @@ pub(super) fn tabs(ui: &mut egui::Ui, p: &Palette, tab: &mut Tab) -> bool {
 /// The history with its search, by day, and the action left on each entry
 /// (shared by both styles).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn history_list(
+pub(crate) fn history_list(
     ui: &mut egui::Ui,
     p: &Palette,
     icons: &Icons,

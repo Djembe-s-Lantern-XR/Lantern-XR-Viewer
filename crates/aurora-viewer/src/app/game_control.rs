@@ -523,7 +523,7 @@ impl App {
         let running = a.running && !self.world.rlva.has("temprun");
         if running != self.game_control.running {
             self.game_control.running = running;
-            if !self.always_run && self.temp_run.is_none() && !self.joystick.running {
+            if !self.always_run && !self.vr_run && self.temp_run.is_none() && !self.joystick.running {
                 self.send(NetCommand::SetAlwaysRun(running));
             }
         }

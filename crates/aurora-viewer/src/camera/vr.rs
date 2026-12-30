@@ -2,6 +2,44 @@
 //! separation follows XR body-transformer practice; comfort thresholds are Aurora's.
 use glam::Vec3;
 
+/// A virtual vertical correction in centimetres. Never feed this into XR
+/// reference spaces, body follow, SL hover height or desk calibration.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct FloorHeight {
+    pub standing_cm: i32,
+    pub sitting_cm: i32,
+    pub use_height: FloorMode,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum FloorMode {
+    Standing,
+    Sitting,
+    #[default]
+    #[serde(other)]
+    Avatar,
+}
+
+impl FloorHeight {
+    pub const CM: std::ops::RangeInclusive<i32> = -15..=10;
+
+    pub(super) fn lift(self, base: f32, seated: bool, flying: bool) -> f32 {
+        if flying && !seated {
+            return base;
+        }
+        let sitting = match self.use_height {
+            FloorMode::Avatar => seated,
+            FloorMode::Sitting => true,
+            FloorMode::Standing => false,
+        };
+        let cm = if sitting { self.sitting_cm } else { self.standing_cm };
+        // Raising the apparent floor lowers both eyes together. Include the
+        // launch trim in the limit so two settings cannot stack past it.
+        (base - cm as f32 * 0.01).clamp(-0.10, 0.15)
+    }
+}
+
 pub const FOLLOW_START: f32 = 0.18;
 pub const FOLLOW_STOP: f32 = 0.05;
 const MAX_FOLLOW_ERROR: f32 = 3.0;
@@ -23,6 +61,7 @@ pub struct FollowControl {
 
 #[derive(Debug, Clone, Default)]
 pub struct BodyFollow {
+    pub(crate) trigger_metres: Option<f32>,
     active: bool,
     owns_motion: bool,
     offset: Vec3,
@@ -190,7 +229,7 @@ impl BodyFollow {
             });
         }
         if !self.active {
-            if error <= FOLLOW_START || self.rearm_physical.is_some_and(|p| p.distance(physical) < 0.08) {
+            if error <= self.trigger_metres.unwrap_or(FOLLOW_START) || self.rearm_physical.is_some_and(|p| p.distance(physical) < 0.08) {
                 return None;
             }
             self.active = true;

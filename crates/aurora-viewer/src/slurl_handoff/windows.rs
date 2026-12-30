@@ -39,7 +39,7 @@ fn legacy_name(scope: &Scope) -> String {
     unsafe {
         ProcessIdToSessionId(GetCurrentProcessId(), &mut session);
     }
-    let mut name = format!(r"\\.\pipe\aurora-viewer-slurl-{session}");
+    let mut name = format!(r"\\.\pipe\lantern-xr-public-slurl-{session}");
     if scope.demo {
         name.push_str("-demo");
     }

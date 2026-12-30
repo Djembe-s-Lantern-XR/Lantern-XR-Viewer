@@ -775,6 +775,11 @@ the background cap nor the screen's rate.
 | `AURORA_DEMO_XR_DEVICE=1` | Uses OpenXR-compatible Vulkan initialization for the Linux demo |
 | `AURORA_OPENXR_LOADER=<path>` | Explicit macOS OpenXR loader dylib for runtime tests |
 | `AURORA_DEMO_XR_WORLD=1` | Sends the native demo world to OpenXR for a short stereo test |
+| `AURORA_VR_NO_RECONNECT=1` | Suppresses saved app capture when loading Lantern XR layouts |
+| `LANTERN_FIXTURE_HANDOFF=1` | Enables the opt-in Windows keyboard delivery fixture |
+| `LANTERN_FIXTURE_CHILD=1` | Marks the second process of the keyboard fixture |
+| `LANTERN_FIXTURE_PID`, `LANTERN_FIXTURE_MARK` | Identify disposable test windows for CPU capture checks |
+| `AURORA_DEMO_VR_IM=1` | Adds the offline IM window to the experimental OpenXR chat interface |
 | `AURORA_DEMO_VR_CLOSED=<frame>` | As if the VR software (SteamVR) closed at that frame: the renderer is made again without it |
 | `AURORA_CAPTURE_LAYOUT=1` | The screenshot reloads the saved layout (`ui_layout.ron`) |
 | `AURORA_DEMO_SNAPSHOT=<scenario>` | Photo viewfinder, photo window, full-frame view, a photo saved at its size, sent to the inventory, posted to the profile or sent by e-mail, the photo quality on a card short of video memory |
@@ -23346,6 +23351,26 @@ their original folder. No credentials or grid actions are automated.
 
 `AURORA_DEMO_XR_DEVICE`: Linux/Windows/macOS offline demo only. With the active OpenXR runtime running and the headset connected, initializes the actual viewer graphics device through OpenXR Vulkan-enable2, requesting Aurora's normal bindless and rendering features. Desktop output remains on the window; combine with `AURORA_DEMO_RENDER_TEXTURE=1` and a capture to validate the full world-rendering output. This does not start an XR session or send the world to the headset. Runtime initialization errors fail this explicit experiment rather than silently testing another device.
 
+`AURORA_VR_NO_RECONNECT=1` suppresses automatic Windows capture in the
+experimental layout loader, including startup and Restore Previous Layout.
+Use disposable demo profiles. An explicit selection in Apps and Desktops
+still starts capture. In More → Layouts, save a session, change portal
+visibility and a window position, switch layouts and restart the viewer.
+Verify saved settings without changing the calibration. Test automatic
+capture only with marked fixtures or under the owner's supervision.
+
+`LANTERN_FIXTURE_HANDOFF=1` enables the ignored `vr_106_windows_text_handoff`
+test on an idle Windows desktop. It creates temporary controls and spawns
+a peer with `LANTERN_FIXTURE_CHILD=1`. It checks focus and delivery of a
+synthetic local key message. Physical input in VR still needs a headset test.
+`vr_106_hot_switch_capture` takes `LANTERN_FIXTURE_PID` and a random 32-hex
+`LANTERN_FIXTURE_MARK` from two disposable PowerShell test forms titled
+`LanternXR-Probe-<mark>-1` and `LanternXR-Probe-<mark>-2`. Animate the
+second form. The test switches between CPU capture sources and an empty
+layout while both forms remain open.
+
+`AURORA_DEMO_VR_IM=1` adds a synthetic conversation with Nova when `AURORA_DEMO=1`, `AURORA_VR_NEARBY_CHAT=1` and `--vr` are active. In Interface mode, use the title-row buttons to transfer input between the open windows. Drag the active title to move its quad in head space. Send from the IM editor to exercise local echo and the simulated reply.
+
 `AURORA_DEMO_VR_CLOSED=<frame>`: at that frame of the first renderer, takes the VR runtime as closing, as SteamVR announces it when the user quits it (`xr_frame::runtime_leaving`). No runtime or headset is needed. The viewer makes a new window and renderer without the runtime, as after a GPU recovery, and shows the "VR software closed" notice; the log says `VR runtime closed: new window and renderer without it in … ms`. The text of the notice also names Preferences › Camera › VR › Set up VR at startup when that setting is on. Only one replacement per run.
 
 `AURORA_DEMO_XR_WORLD`: Linux/Windows/macOS offline experiment only, with an OpenXR runtime running and
@@ -23417,3 +23442,33 @@ the hyperlink. The same Open and Copy link actions are available through
 the shared `text_with_links` / `text_with_links_emoji` renderer.
 Incoming IM person-card toasts render their bodies as ordinary text and
 are outside this hyperlink menu's scope.
+
+## Independent VR viewports and retained UI meshes
+
+Use an isolated demo profile with native VR panels enabled. Keep desktop and
+VR state distinct. Begin with an older preset containing a docked Preferences
+panel and a hidden Nearby Chat pop-out. Enter and leave VR twice.
+
+- Open Settings repeatedly and try VR Settings from More. Neither should
+  raise the desktop. Check the original conversation styles, thumbnails,
+  list dividers, input focus, splitters, menus and scroll position. Close
+  the separate Nearby window, then confirm its tab is available again.
+- Inspect wrist icons against bright and dark backgrounds. Try the two-row
+  wrist preset, resize, long press, gather, return and save. Verify that the
+  desktop theme and panel positions survive. Explicitly open Viewer menus
+  for a command that has no individual panel.
+- Use a disposable text editor. Return by clicking a text field, then type
+  one character only after checking the foreground indication. When Windows
+  refuses, verify that recovery is offered without replaying any keys.
+  A grip bump or leaving a target before release must cancel a world menu.
+- Use a copy of a calibration. Import one opening independently, then link
+  another across profiles. Check lock, visibility, edit cancellation, undo
+  and recovery after a lost pose. A LOCAL change alone must leave STAGE
+  geometry intact. Repeat with a second session facing a different way.
+
+Run the VR-filtered workspace tests. Set AURORA_XR_FIXTURE_DIR to an empty
+temporary directory for Vulkan widget captures. Run the headless panel
+test with AURORA_XR_PANEL_BENCH=1 and the stereo mask test with
+LANTERN_PORTAL_BENCH=1 for optional timing. Use --nocapture for timings.
+These exercise offscreen targets. Actual headset timing, input handoff,
+capture privacy and stereo registration require separate human checks.

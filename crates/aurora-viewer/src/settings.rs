@@ -3828,7 +3828,7 @@ fn finish_owed(owed: &crate::save_retry::OwedFiles, timeout: std::time::Duration
 
 /// The settings folder before the demo's subfolder.
 pub(crate) fn default_config_root() -> PathBuf {
-    directories::ProjectDirs::from("org", "Aurora", "AuroraViewer")
+    directories::ProjectDirs::from("org", aurora_version::PROJECT, aurora_version::PROJECT)
         .map(|d| d.config_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -3877,7 +3877,7 @@ pub fn asset_cache_dir() -> PathBuf {
 }
 
 pub(crate) fn default_cache_root() -> PathBuf {
-    directories::ProjectDirs::from("org", "Aurora", "AuroraViewer")
+    directories::ProjectDirs::from("org", aurora_version::PROJECT, aurora_version::PROJECT)
         .map(|d| d.cache_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("cache"))
 }
@@ -3899,7 +3899,7 @@ pub fn media_plugins_dir() -> PathBuf {
     if let Some(test) = aurora_updater::test_environment() {
         return test.root.join("media-plugins");
     }
-    directories::ProjectDirs::from("org", "Aurora", "AuroraViewer")
+    directories::ProjectDirs::from("org", aurora_version::PROJECT, aurora_version::PROJECT)
         .map(|d| d.data_local_dir().join("media-plugins"))
         .unwrap_or_else(|| PathBuf::from("media-plugins"))
 }

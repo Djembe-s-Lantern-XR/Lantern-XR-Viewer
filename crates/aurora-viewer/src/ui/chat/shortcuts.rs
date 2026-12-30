@@ -88,6 +88,7 @@ pub(super) fn get(ctx: &egui::Context) -> ChatKeys {
 /// The field's tooltip: Enter to send, then each shortcut that is bound
 /// (the nearby chat's volumes and ((OOC)) only there), joined as the
 /// language joins a list of keys.
+#[cfg(test)]
 pub(super) fn tip(keys: &ChatKeys, local: bool, channel: bool) -> String {
     let mut parts = vec![aurora_i18n::tr!("ui-chat-key-send").to_owned()];
     let mut add = |a: Action, line: fn(String) -> String| {

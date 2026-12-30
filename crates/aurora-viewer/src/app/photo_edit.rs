@@ -316,7 +316,7 @@ impl App {
         self.snapshots.vf.hinted = true;
         self.photo_windows_room(ctx);
         ui::widgets::set_photo_windows(ctx, PhotoWindows::Raised);
-        self.build_windows(ctx, p, &mut contents_actions);
+        self.build_windows(ctx, p, &mut contents_actions, false);
         self.build_questions_over_photo(ctx, p);
         ui::widgets::set_photo_windows(ctx, PhotoWindows::Ordinary);
         for action in contents_actions {

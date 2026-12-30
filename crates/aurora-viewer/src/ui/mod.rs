@@ -181,6 +181,7 @@ pub mod sky_beacons;
 pub mod snap;
 pub mod snapshot;
 pub mod sound_cues;
+pub(crate) mod spatial_style;
 pub(crate) mod spelling;
 pub mod spinning_cat;
 pub mod staff;

@@ -24,6 +24,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub(super) struct Target {
     pub line: ChatLine,
     /// Snapshot of the transcript selection when its message menu opened.
@@ -74,6 +75,19 @@ pub(super) fn message<'l>(
     line_of: impl Fn(u64) -> Option<&'l ChatLine>,
     selected_text: impl Fn(u64) -> Option<String>,
 ) {
+    // Sender widgets get the secondary click before the enclosing transcript.
+    // Snapshot the same text as Ctrl+C, including a selected header alone.
+    if response.ctx.input(|i| i.pointer.secondary_clicked())
+        && let Some(mut menu) = response.ctx.data(|data| data.get_temp::<Open>(id))
+        && menu.popup == id
+        && menu.target.sender.is_some()
+        && egui::Popup::is_id_open(&response.ctx, id)
+        && let Some(seq) = menu.seq
+    {
+        Arc::make_mut(&mut menu.target).selected_text = selected_text(seq);
+        response.ctx.data_mut(|data| data.insert_temp(id, menu));
+        return;
+    }
     if response.secondary_clicked()
         && let Some((seq, line)) = response
             .interact_pointer_pos()

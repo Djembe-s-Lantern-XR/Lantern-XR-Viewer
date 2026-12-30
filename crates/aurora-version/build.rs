@@ -25,7 +25,16 @@ fn main() {
         &root,
         &["describe", "--tags", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--long", "--abbrev=9"],
     );
-    let commit = git(&root, &["rev-parse", "--short=9", "HEAD"]);
+    let stamp = root.join("LANTERN-REVISION");
+    let commit = if stamp.is_file() {
+        println!("cargo:rerun-if-changed={}", stamp.display());
+        let hash = std::fs::read_to_string(stamp).expect("read source revision");
+        let id = hash.trim();
+        assert!(id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        Some(id[..9].to_owned())
+    } else {
+        git(&root, &["rev-parse", "--short=9", "HEAD"])
+    };
     let count = git(&root, &["rev-list", "--count", "HEAD"])
         .and_then(|text| text.parse().ok())
         .unwrap_or(0);
@@ -36,7 +45,7 @@ fn main() {
     // Two disposable installations exercise real version-to-version replacement
     // without creating Git tags or publishing releases. Such binaries refuse
     // normal startup; aurora-updater requires an isolated loopback fixture.
-    let version = build_support::resolve(
+    let mut version = build_support::resolve(
         fixture.as_deref().or(tag.as_deref()),
         if fixture.is_some() { None } else { description.as_deref() },
         count,
@@ -47,6 +56,13 @@ fn main() {
         "cargo:rustc-env=AURORA_UPDATE_TEST_BUILD={}",
         if fixture.is_some() { "1" } else { "0" }
     );
+    if fixture.is_none() {
+        version.display = format!(
+            "10.8.0-beta.4+g{}",
+            commit.as_deref().expect("Build from Git or the corresponding source archive")
+        );
+        version.login = "10.8.0.4".into();
+    }
     println!("cargo:rustc-env=AURORA_COMPILED_VERSION={}", version.display);
     println!("cargo:rustc-env=AURORA_LOGIN_VERSION={}", version.login);
     println!("cargo:rustc-env=AURORA_BUILD_COMMIT={}", commit.as_deref().unwrap_or("unknown"));

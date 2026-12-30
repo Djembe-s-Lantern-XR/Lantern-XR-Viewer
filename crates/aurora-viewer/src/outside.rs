@@ -232,10 +232,20 @@ pub(crate) fn seen_now(ctx: &egui::Context) -> Vec<egui::Id> {
 /// a wish those layout files hold, which a later close could not forget,
 /// is not read back.
 pub(crate) fn wanted(ctx: &egui::Context, window: egui::Id) -> bool {
-    ctx.data_mut(|d| d.get_persisted::<bool>(wanted_id(window))).unwrap_or(false)
+    ctx.data_mut(|data| {
+        if data.get_temp::<bool>(window.with("XR managed")).unwrap_or(false) {
+            data.get_temp::<bool>(window.with("outside XR")).unwrap_or(false)
+        } else {
+            data.get_persisted::<bool>(wanted_id(window)).unwrap_or(false)
+        }
+    })
 }
 
 pub(crate) fn want(ctx: &egui::Context, window: egui::Id, outside: bool) {
+    if ctx.data(|data| data.get_temp::<bool>(window.with("XR managed")).unwrap_or(false)) {
+        ctx.data_mut(|data| data.insert_temp(window.with("XR requested"), outside));
+        return;
+    }
     ctx.data_mut(|d| {
         if outside {
             d.insert_persisted(wanted_id(window), true);
@@ -269,7 +279,24 @@ pub(crate) fn clear_start_drag(ctx: &egui::Context, window: egui::Id) {
 
 /// The window `window` has its window outside: it draws there.
 pub(crate) fn native(ctx: &egui::Context, window: egui::Id) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(window.with("outside native"))).unwrap_or(false)
+    ctx.data(|d| {
+        d.get_temp::<bool>(window.with("outside native")).unwrap_or(false) || d.get_temp::<bool>(window.with("outside XR")).unwrap_or(false)
+    })
+}
+
+pub(crate) fn xr_managed(ctx: &egui::Context, window: egui::Id, managed: bool) -> Option<bool> {
+    ctx.data_mut(|data| {
+        data.insert_temp(window.with("XR managed"), managed);
+        data.remove_temp::<bool>(window.with("XR requested"))
+    })
+}
+
+pub(crate) fn set_xr(ctx: &egui::Context, window: egui::Id, open: bool) {
+    ctx.data_mut(|data| data.insert_temp(window.with("outside XR"), open));
+}
+
+pub(crate) fn is_xr(ctx: &egui::Context, window: egui::Id) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(window.with("outside XR")).unwrap_or(false))
 }
 
 pub(crate) fn set_native(ctx: &egui::Context, window: egui::Id, native: bool) {
@@ -301,6 +328,9 @@ fn sizes_id() -> egui::Id {
 /// it). The last size asked wins; a size larger than the screen is brought
 /// down to it (`fitting`).
 pub(crate) fn resize(ctx: &egui::Context, window: egui::Id, size: egui::Vec2, held: bool) {
+    if is_xr(ctx, window) {
+        return;
+    }
     ctx.data_mut(|d| {
         let sizes = d.get_temp_mut_or_default::<Vec<Resize>>(sizes_id());
         sizes.retain(|(asked, ..)| *asked != window);
@@ -494,6 +524,9 @@ pub(crate) fn take_resizes(ctx: &egui::Context) -> Vec<Resize> {
 
 /// Asks for a window outside, opened before the next pass.
 pub(crate) fn ask(ctx: &egui::Context, ask: Ask) {
+    if ctx.data(|data| data.get_temp::<bool>(ask.window.with("XR managed")).unwrap_or(false)) {
+        return;
+    }
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<Ask>>(asks_id()).push(ask));
 }
 
@@ -504,6 +537,12 @@ pub(crate) fn seen(ctx: &egui::Context, window: egui::Id) {
 
 fn overlays_id() -> egui::Id {
     egui::Id::unique("aurora outside overlays")
+}
+
+// XR viewports share the viewer HWND. Associate confirmations with the
+// panel receiving the click, never with a hovered or unrelated OS window.
+pub(crate) fn xr_front(ctx: &egui::Context, focus: Option<egui::Id>) {
+    ctx.data_mut(|d| d.insert_temp(front_id().with("xr"), focus));
 }
 
 fn modal_owner_id(modal: egui::Id) -> egui::Id {
@@ -551,7 +590,11 @@ pub(crate) fn modal_window(ctx: &egui::Context, modal: egui::Id) -> Option<egui:
     let owner = match ctx.data(|d| d.get_temp::<(u64, Option<egui::Id>)>(key)) {
         // still open since the last frame: the window it opened over
         Some((at, owner)) if at + 1 >= frame => owner,
-        _ => ctx.data(|d| d.get_temp::<egui::Id>(front_id())),
+        _ => ctx.data(|d| {
+            d.get_temp::<Option<egui::Id>>(front_id().with("xr"))
+                .flatten()
+                .or_else(|| d.get_temp::<egui::Id>(front_id()))
+        }),
     };
     let owner = owner
         .filter(|window| wanted(ctx, *window) && native(ctx, *window))
@@ -694,6 +737,10 @@ pub(crate) struct Outside {
 struct Shared {
     palette: Option<Palette>,
     windows: HashMap<egui::ViewportId, Native>,
+    xr_inputs: HashMap<egui::ViewportId, XrInput>,
+    xr_dialogs: HashMap<egui::ViewportId, (Vec<ClippedShape>, bool)>,
+    xr_overlaid: std::collections::HashSet<egui::ViewportId>,
+    xr_outputs: HashMap<egui::ViewportId, (egui::FullOutput, crate::app::vr_chat::Controls)>,
     /// The texture changes of this frame's passes outside, older than the
     /// viewer's own pass's: they leave with its interface, before them.
     textures: egui::TexturesDelta,
@@ -704,6 +751,37 @@ struct Shared {
     /// What this frame's passes outside read that the viewer follows in
     /// every window (`heard`).
     heard: Vec<egui::Event>,
+}
+
+impl Shared {
+    // Immediate viewport callbacks can run in either order. The old top
+    // layer owns the event stream. Neither the opening nor closing click
+    // can also answer a question or activate a widget underneath.
+    fn xr_pass(&mut self, target: egui::ViewportId, overlay: bool) -> Option<XrInput> {
+        let host = self.xr_inputs.get_mut(&target)?;
+        let under = self.xr_overlaid.contains(&target);
+        let owns = overlay == under && !self.xr_dialogs.contains_key(&target) && (overlay || !self.xr_outputs.contains_key(&target));
+        let mut input = host.clone();
+        if owns {
+            host.raw.events.clear();
+        } else {
+            input.raw.focused = false;
+            input.raw.events = vec![egui::Event::PointerGone];
+            input.cursor = None;
+        }
+        Some(input)
+    }
+}
+#[derive(Clone)]
+pub(crate) struct XrInput {
+    pub raw: egui::RawInput,
+    pub pixels: [u32; 2],
+    pub scale: f32,
+    pub text_scale: f32,
+    pub alpha: [f32; 2],
+    pub pinned: (bool, bool),
+    pub finish: crate::ui::spatial_style::Finish,
+    pub cursor: Option<egui::Pos2>,
 }
 
 struct Native {
@@ -831,7 +909,7 @@ struct Pass {
 
 /// What the pass of a window outside starts from: the events `raw` of the
 /// window, on a screen of its size at its scale, on the viewer's clock.
-fn pass_input(
+pub(crate) fn pass_input(
     mut raw: egui::RawInput,
     ids: egui::ViewportIdPair,
     size: (u32, u32),
@@ -936,6 +1014,60 @@ fn pass(shared: &Rc<RefCell<Shared>>, ctx: &egui::Context, viewport: egui::Immed
     let over = overlay_of(ctx, ids.this);
     let target = over.map_or(ids.this, egui::ViewportId);
     let palette = shared.borrow().palette;
+    let xr_input = shared.borrow_mut().xr_pass(target, over.is_some());
+    if let Some(XrInput {
+        raw,
+        pixels,
+        scale,
+        text_scale,
+        alpha,
+        pinned,
+        finish,
+        cursor,
+    }) = xr_input
+    {
+        let focused = raw.focused;
+        let mut input = pass_input(raw, ids, (pixels[0], pixels[1]), scale / zoom, zoom, focused, clock);
+        crate::app::vr_chat::click::before(ctx, &mut input);
+        let passes = ctx.options(|o| o.max_passes);
+        ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
+        let mut controls = crate::app::vr_chat::Controls::default();
+        let out = ctx.run_ui(input, |ui| {
+            crate::ui::spatial_style::configure(ui.ctx(), Some(finish));
+            if over.is_none()
+                && let Some(palette) = &palette
+            {
+                controls = crate::app::vr_chat::viewport_chrome(
+                    ui,
+                    builder.title.as_deref().unwrap_or_default(),
+                    palette,
+                    alpha,
+                    text_scale,
+                    focused,
+                    pinned,
+                );
+            }
+            viewport_ui_cb(ui);
+            crate::app::vr_chat::click::after(ui.ctx());
+            crate::ui::spatial_style::configure(ui.ctx(), None);
+            controls.editing = ui.ctx().text_edit_focused();
+            if let Some(point) = cursor {
+                crate::app::vr_chat::cursor(ui.ctx(), point);
+            }
+        });
+        ctx.options_mut(|o| o.max_passes = passes);
+        let mut shared = shared.borrow_mut();
+        let mut out = out;
+        shared.textures.append(std::mem::take(&mut out.textures_delta));
+        shared.commands.append(&mut out.platform_output.commands);
+        if over.is_some() {
+            shared.xr_dialogs.insert(target, (out.shapes, controls.editing));
+        } else {
+            controls.caption = builder.title;
+            shared.xr_outputs.insert(target, (out, controls));
+        }
+        return;
+    }
     let mut text_menu = None;
     let mut cut = |held: &mut Vec<egui::Event>, events: &mut Vec<egui::Event>, list: bool| {
         crate::ui::inventory::keys_in_order(ctx, list.then_some(target), held, events);
@@ -1636,6 +1768,27 @@ impl Outside {
         ))
     }
 
+    pub fn set_xr_input(&mut self, id: egui::ViewportId, input: XrInput) {
+        self.shared.borrow_mut().xr_inputs.insert(id, input);
+    }
+
+    pub fn take_xr_output(&mut self, id: egui::ViewportId) -> Option<(egui::FullOutput, crate::app::vr_chat::Controls)> {
+        let mut s = self.shared.borrow_mut();
+        let (mut out, mut controls) = s.xr_outputs.remove(&id)?;
+        if let Some((overlay, editing)) = s.xr_dialogs.get_mut(&id) {
+            out.shapes.append(overlay);
+            controls.editing = *editing;
+        }
+        Some((out, controls))
+    }
+
+    pub fn clear_xr_inputs(&mut self) {
+        let mut s = self.shared.borrow_mut();
+        s.xr_inputs.clear();
+        s.xr_outputs.clear();
+        s.xr_overlaid = s.xr_dialogs.drain().map(|(id, _)| id).collect();
+    }
+
     /// What the last frame's passes outside read that the viewer follows in
     /// every window: an Escape, a paste.
     pub fn begin_frame(&mut self, palette: Palette, mut clipboard: impl FnMut() -> Option<String>) -> Vec<egui::Event> {
@@ -1786,6 +1939,47 @@ impl Outside {
         self.shared.borrow_mut().windows.clear();
         self.activation = Default::default();
     }
+}
+
+/// Render a real native viewport in memory. No OS window or grid connection.
+#[cfg(test)]
+pub(crate) fn xr_fixture(
+    ctx: &egui::Context,
+    id: egui::Id,
+    events: Vec<egui::Event>,
+    mut draw: impl FnMut(&egui::Context),
+) -> egui::FullOutput {
+    let shared = Rc::new(RefCell::new(Shared::default()));
+    ctx.set_embed_viewports(false);
+    xr_managed(ctx, id, true);
+    set_xr(ctx, id, true);
+    let target = viewport(id);
+    shared.borrow_mut().xr_inputs.insert(
+        target,
+        XrInput {
+            raw: egui::RawInput {
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            pixels: [1600, 1080],
+            scale: 2.,
+            text_scale: 1.,
+            alpha: [1.; 2],
+            finish: Default::default(),
+            pinned: (true, false),
+            cursor: None,
+        },
+    );
+    let hook = shared.clone();
+    egui::Context::set_immediate_viewport_renderer(move |ctx, view| pass(&hook, ctx, view));
+    crate::ui::login::test_output(ctx.run_ui(egui::RawInput::default(), |ui| draw(ui.ctx())));
+    let mut s = shared.borrow_mut();
+    assert!(s.windows.is_empty());
+    let (mut out, _) = s.xr_outputs.remove(&target).expect("native XR content");
+    out.textures_delta.clear();
+    s.textures.clear();
+    out
 }
 
 #[cfg(test)]
@@ -2454,6 +2648,73 @@ mod tests {
         assert_eq!(held.expect("held for the dialog").events, raw.events);
     }
 
+    #[test]
+    fn vr_lifecycle_detach_and_rejoin_preserve_desktop_preference() {
+        let ctx = egui::Context::default();
+        let window = egui::Id::unique("VR lifecycle fixture");
+        assert_eq!(xr_managed(&ctx, window, true), None);
+        set_xr(&ctx, window, false);
+        for _ in 0..3 {
+            want(&ctx, window, true);
+            assert_eq!(xr_managed(&ctx, window, true), Some(true));
+            set_xr(&ctx, window, true);
+            assert!(crate::ui::widgets::floater_outside(&ctx, window));
+            want(&ctx, window, false);
+            assert_eq!(xr_managed(&ctx, window, true), Some(false));
+            set_xr(&ctx, window, false);
+            assert!(!crate::ui::widgets::floater_outside(&ctx, window));
+        }
+        assert_eq!(xr_managed(&ctx, window, false), None);
+        assert!(!wanted(&ctx, window));
+    }
+
+    #[test]
+    fn vr_workspace_routes_existing_widgets_through_the_immediate_viewport_once() {
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let window = egui::Id::unique("XR fixture floater");
+        let target = viewport(window);
+        set_xr(&ctx, window, true);
+        assert!(crate::ui::widgets::floater_outside(&ctx, window));
+        let shared = Rc::new(RefCell::new(Shared::default()));
+        shared.borrow_mut().xr_inputs.insert(
+            target,
+            XrInput {
+                raw: egui::RawInput {
+                    focused: true,
+                    ..Default::default()
+                },
+                pixels: [1200, 600],
+                scale: 2.0,
+                text_scale: 1.0,
+                alpha: [1.; 2],
+                finish: Default::default(),
+                pinned: (false, false),
+                cursor: None,
+            },
+        );
+        let hook = shared.clone();
+        assert!(shared.borrow().windows.is_empty());
+        let draws = Rc::new(std::cell::Cell::new(0));
+        let seen = draws.clone();
+        egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| pass(&hook, ctx, viewport));
+        crate::ui::login::test_output(ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.ctx().show_viewport_immediate(target, egui::ViewportBuilder::default(), |ui, _| {
+                seen.set(seen.get() + 1);
+                assert_eq!(ui.ctx().viewport_id(), target);
+                assert_eq!(ui.ctx().content_rect().size(), egui::vec2(600.0, 300.0));
+                assert!(ui.ctx().input(|input| input.focused));
+                ui.label("viewport contents");
+            });
+        }));
+        assert_eq!(draws.get(), 1);
+        let mut shared = shared.borrow_mut();
+        let (mut output, _) = shared.xr_outputs.remove(&target).unwrap();
+        assert!(!output.shapes.is_empty());
+        output.textures_delta.clear();
+        shared.textures.clear();
+    }
+
     /// A modal opens over the window outside that has the focus, stays
     /// there while it is shown, and goes back to the viewer's window when
     /// that window does; asked in a window's own pass, or with the focus in
@@ -2482,6 +2743,77 @@ mod tests {
         assert_eq!(run(&[second]), [Some(window)], "asked again, the window is free");
     }
 
+    #[test]
+    fn vr_keyboard_events_reach_only_the_activated_native_editor() {
+        let ctx = egui::Context::default();
+        let mut fields = [String::new(), String::new(), String::new()];
+        for (index, name) in ["conversations", "inventory", "script"].into_iter().enumerate() {
+            let id = egui::Id::unique(name);
+            let mut frame = |events| {
+                let mut place = egui::Pos2::ZERO;
+                xr_fixture(&ctx, id, events, |ctx| {
+                    ctx.show_viewport_immediate(viewport(id), Default::default(), |ui, _| {
+                        place = ui.text_edit_singleline(&mut fields[index]).rect.center();
+                    });
+                });
+                place
+            };
+            let pos = frame(vec![]);
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                }]);
+            }
+            frame(vec![egui::Event::Text(name.to_owned())]);
+        }
+        assert_eq!(fields, ["conversations", "inventory", "script"]);
+    }
+
+    #[test]
+    fn vr_confirmations_follow_the_clicked_viewport_and_do_not_repeat_the_click() {
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let id = egui::Id::unique("detached inventory");
+        let tab = viewport(id);
+        xr_managed(&ctx, id, true);
+        set_xr(&ctx, id, true);
+        xr_front(&ctx, Some(id));
+        assert_eq!(modal_window(&ctx, egui::Id::unique("confirm")), Some(id));
+        let mut shared = Shared::default();
+        for prior in [false, true] {
+            if prior {
+                shared.xr_overlaid.insert(tab);
+            }
+            for reverse in [false, true] {
+                shared.xr_inputs.insert(
+                    tab,
+                    XrInput {
+                        raw: egui::RawInput {
+                            focused: true,
+                            events: vec![egui::Event::Copy],
+                            ..Default::default()
+                        },
+                        pixels: [1280, 900],
+                        scale: 2.,
+                        text_scale: 1.,
+                        alpha: [1., 1.],
+                        finish: Default::default(),
+                        pinned: (false, false),
+                        cursor: None,
+                    },
+                );
+                for overlay in [reverse, !reverse] {
+                    let input = shared.xr_pass(tab, overlay).unwrap();
+                    assert_eq!(input.raw.focused, prior == overlay);
+                    assert_eq!(matches!(input.raw.events.as_slice(), [egui::Event::Copy]), prior == overlay);
+                }
+            }
+        }
+    }
     #[test]
     fn a_modal_opens_over_the_window_outside_with_the_focus() {
         let ctx = egui::Context::default();

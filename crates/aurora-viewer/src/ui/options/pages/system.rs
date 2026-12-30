@@ -294,7 +294,7 @@ pub fn page(cx: &mut Cx) {
                 )
                 .clicked()
                 {
-                    r.uninstall = true;
+                    r.uninstall = !aurora_version::PERSONAL_BUILD;
                 }
                 false
             },

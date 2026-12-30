@@ -22,6 +22,9 @@ mod native {
     type Result<T> = std::result::Result<T, Box<dyn Error>>;
     const VIEW: xr::ViewConfigurationType = xr::ViewConfigurationType::PRIMARY_STEREO;
 
+    fn probe() -> bool {
+        std::env::args().any(|s| s == "--probe")
+    }
     pub fn run() -> Result<()> {
         // the loader: built in with `xr-static-loader`, the system's otherwise
         #[cfg(feature = "xr-static-loader")]
@@ -30,6 +33,9 @@ mod native {
         #[cfg(not(feature = "xr-static-loader"))]
         let entry = unsafe { xr::Entry::load(&())? };
         let available = entry.enumerate_extensions()?;
+        if probe() {
+            println!("Extensions: {available:?}");
+        }
         if !available.khr_vulkan_enable2 {
             return Err("XR_KHR_vulkan_enable2 unavailable".into());
         }
@@ -47,6 +53,7 @@ mod native {
             &[],
             &(),
         )?;
+        println!("OpenXR runtime: {}", xr.properties()?.runtime_name);
         let system = xr.system(xr::FormFactor::HEAD_MOUNTED_DISPLAY)?;
         let requirements = xr.graphics_requirements::<xr::Vulkan>(system)?;
         let api = vk::API_VERSION_1_3;
@@ -163,6 +170,9 @@ mod native {
         };
         drop(ha);
         // Keep the Vulkan instance/device alive across two independent OpenXR sessions.
+        if probe() {
+            return cycle_session(&xr, system, &raw_instance, physical, &raw_device, family, &device, &queue);
+        }
         for cycle in 1..=2 {
             println!("Cycle {cycle}: creating session; stereo sphere/checker floor for 15 seconds");
             cycle_session(&xr, system, &raw_instance, physical, &raw_device, family, &device, &queue)?;
@@ -173,73 +183,20 @@ mod native {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn cycle_session(
-        xr: &xr::Instance,
-        system: xr::SystemId,
-        vi: &ash::Instance,
-        physical: vk::PhysicalDevice,
-        vd: &ash::Device,
-        family: u32,
+    fn import_images(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Result<()> {
-        // SAFETY: Graphics binding uses the same live Vulkan instance/device/queue as wgpu.
-        let (session, mut waiter, mut stream) = unsafe {
-            xr.create_session::<xr::Vulkan>(
-                system,
-                &xr::vulkan::SessionCreateInfo {
-                    instance: vi.handle().as_raw() as _,
-                    physical_device: physical.as_raw() as _,
-                    device: vd.handle().as_raw() as _,
-                    queue_family_index: family,
-                    queue_index: 0,
-                },
-            )?
-        };
-        let space = session.create_reference_space(xr::ReferenceSpaceType::LOCAL, xr::Posef::IDENTITY)?;
-        let available = session.enumerate_swapchain_formats()?;
-        let candidates = [
-            (vk::Format::R8G8B8A8_SRGB, wgpu::TextureFormat::Rgba8UnormSrgb),
-            (vk::Format::B8G8R8A8_SRGB, wgpu::TextureFormat::Bgra8UnormSrgb),
-        ];
-        let (format, wf) = candidates
-            .into_iter()
-            .find(|(f, _)| available.contains(&(f.as_raw() as u32)))
-            .ok_or("No supported sRGB swapchain format")?;
-        let views = xr.enumerate_view_configuration_views(system, VIEW)?;
-        if views.len() != 2 {
-            return Err("Expected two eyes".into());
-        }
-        let width = views
-            .iter()
-            .map(|v| v.recommended_image_rect_width)
-            .max()
-            .ok_or("No views")?
-            .min(1600);
-        let height = views
-            .iter()
-            .map(|v| v.recommended_image_rect_height)
-            .max()
-            .ok_or("No views")?
-            .min(1600);
-        let mut swapchain = session.create_swapchain(&xr::SwapchainCreateInfo {
-            create_flags: xr::SwapchainCreateFlags::EMPTY,
-            usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT,
-            format: format.as_raw() as _,
-            sample_count: 1,
-            width,
-            height,
-            face_count: 1,
-            array_size: 2,
-            mip_count: 1,
-        })?;
+        swapchain: &xr::Swapchain<xr::Vulkan>,
+        wf: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        layers: u32,
+    ) -> Result<Vec<wgpu::Texture>> {
         let desc = wgpu::TextureDescriptor {
-            label: Some("XR borrowed eye image"),
+            label: Some("XR borrowed swapchain image"),
             size: wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: 2,
+                depth_or_array_layers: layers,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -280,11 +237,18 @@ mod native {
             textures.push(unsafe { device.create_texture_from_hal::<hal::api::Vulkan>(texture, &desc, wgpu::TextureUses::UNINITIALIZED) });
         }
         drop(hd);
+        if textures.is_empty() {
+            return Err("Runtime returned no swapchain images".into());
+        }
+        Ok(textures)
+    }
+
+    fn scene_pipeline(device: &wgpu::Device, wf: wgpu::TextureFormat, fragment: &str) -> wgpu::RenderPipeline {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("XR stereo ray scene"),
+            label: Some("XR spike shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("xr_spike.wgsl").into()),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("XR prototype"),
             layout: None,
             vertex: wgpu::VertexState {
@@ -295,7 +259,7 @@ mod native {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wf,
@@ -308,7 +272,203 @@ mod native {
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
+
+    const PANEL_WIDTH: u32 = 1024;
+    const PANEL_HEIGHT: u32 = 512;
+
+    struct Panel {
+        // Drop imported images before the runtime-owned swapchain.
+        _textures: Vec<wgpu::Texture>,
+        swapchain: xr::Swapchain<xr::Vulkan>,
+        space: xr::Space,
+    }
+
+    impl Panel {
+        fn new(
+            xr: &xr::Instance,
+            system: xr::SystemId,
+            session: &xr::Session<xr::Vulkan>,
+            device: &wgpu::Device,
+            queue: &wgpu::Queue,
+            format: vk::Format,
+            wf: wgpu::TextureFormat,
+        ) -> Result<Self> {
+            let limits = xr.system_properties(system)?.graphics_properties;
+            println!("Runtime composition layer limit: {}", limits.max_layer_count);
+            if limits.max_layer_count < 2 {
+                return Err("Runtime cannot submit projection and quad together".into());
+            }
+            if limits.max_swapchain_image_width < PANEL_WIDTH || limits.max_swapchain_image_height < PANEL_HEIGHT {
+                return Err("Runtime swapchain limit is below the test panel size".into());
+            }
+            let space = session.create_reference_space(xr::ReferenceSpaceType::VIEW, xr::Posef::IDENTITY)?;
+            // Use the same advertised color-attachment format as the eyes.
+            let mut swapchain = session.create_swapchain(&xr::SwapchainCreateInfo {
+                create_flags: xr::SwapchainCreateFlags::STATIC_IMAGE,
+                usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT,
+                format: format.as_raw() as _,
+                sample_count: 1,
+                width: PANEL_WIDTH,
+                height: PANEL_HEIGHT,
+                face_count: 1,
+                array_size: 1,
+                mip_count: 1,
+            })?;
+            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let textures = import_images(device, &swapchain, wf, PANEL_WIDTH, PANEL_HEIGHT, 1);
+            let pipeline = scene_pipeline(device, wf, "panel");
+            if let Some(error) = pollster::block_on(validation.pop()) {
+                return Err(error.into());
+            }
+            let textures = textures?;
+
+            // A static swapchain is written once per session. Each rendered frame
+            // can reference its last released image without reacquiring it.
+            let index = swapchain.acquire_image()?;
+            swapchain.wait_image(xr::Duration::INFINITE)?;
+            let target = textures.get(index as usize).map(|texture| texture.create_view(&Default::default()));
+            if let Some(target) = target {
+                let mut encoder = device.create_command_encoder(&Default::default());
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("XR floating test panel"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &target,
+                            resolve_target: None,
+                            depth_slice: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(&pipeline);
+                    pass.draw(0..3, 0..1);
+                }
+                queue.submit([encoder.finish()]);
+            } else {
+                swapchain.release_image()?;
+                return Err("Runtime returned an invalid panel image index".into());
+            }
+            if let Err(error) = swapchain.release_image() {
+                // The submitted color pass may still be using the runtime image.
+                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+                return Err(error.into());
+            }
+            Ok(Self {
+                _textures: textures,
+                swapchain,
+                space,
+            })
+        }
+
+        fn layer(&self) -> xr::CompositionLayerQuad<'_, xr::Vulkan> {
+            xr::CompositionLayerQuad::new()
+                .space(&self.space)
+                .eye_visibility(xr::EyeVisibility::BOTH)
+                .pose(xr::Posef {
+                    position: xr::Vector3f { x: 0.0, y: -0.30, z: -1.5 },
+                    ..xr::Posef::IDENTITY
+                })
+                .size(xr::Extent2Df {
+                    width: 0.85,
+                    height: 0.425,
+                })
+                .sub_image(xr::SwapchainSubImage::new().swapchain(&self.swapchain).image_rect(xr::Rect2Di {
+                    offset: xr::Offset2Di { x: 0, y: 0 },
+                    extent: xr::Extent2Di {
+                        width: PANEL_WIDTH as i32,
+                        height: PANEL_HEIGHT as i32,
+                    },
+                }))
+        }
+    }
+
+    // Drain application GPU work before dropping runtime-owned images on every exit.
+    struct DrainGpu<'a>(&'a wgpu::Device);
+
+    impl Drop for DrainGpu<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cycle_session(
+        xr: &xr::Instance,
+        system: xr::SystemId,
+        vi: &ash::Instance,
+        physical: vk::PhysicalDevice,
+        vd: &ash::Device,
+        family: u32,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<()> {
+        // SAFETY: Graphics binding uses the same live Vulkan instance/device/queue as wgpu.
+        let (session, mut waiter, mut stream) = unsafe {
+            xr.create_session::<xr::Vulkan>(
+                system,
+                &xr::vulkan::SessionCreateInfo {
+                    instance: vi.handle().as_raw() as _,
+                    physical_device: physical.as_raw() as _,
+                    device: vd.handle().as_raw() as _,
+                    queue_family_index: family,
+                    queue_index: 0,
+                },
+            )?
+        };
+        if probe() {
+            println!("Reference spaces: {:?}", session.enumerate_reference_spaces()?);
+            println!(
+                "Stage creation: {}",
+                session
+                    .create_reference_space(xr::ReferenceSpaceType::STAGE, xr::Posef::IDENTITY)
+                    .is_ok()
+            );
+            return Ok(());
+        }
+        let space = session.create_reference_space(xr::ReferenceSpaceType::LOCAL, xr::Posef::IDENTITY)?;
+        let available = session.enumerate_swapchain_formats()?;
+        let candidates = [
+            (vk::Format::R8G8B8A8_SRGB, wgpu::TextureFormat::Rgba8UnormSrgb),
+            (vk::Format::B8G8R8A8_SRGB, wgpu::TextureFormat::Bgra8UnormSrgb),
+        ];
+        let (format, wf) = candidates
+            .into_iter()
+            .find(|(f, _)| available.contains(&(f.as_raw() as u32)))
+            .ok_or("No supported sRGB swapchain format")?;
+        let views = xr.enumerate_view_configuration_views(system, VIEW)?;
+        if views.len() != 2 {
+            return Err("Expected two eyes".into());
+        }
+        let width = views
+            .iter()
+            .map(|v| v.recommended_image_rect_width)
+            .max()
+            .ok_or("No views")?
+            .min(1600);
+        let height = views
+            .iter()
+            .map(|v| v.recommended_image_rect_height)
+            .max()
+            .ok_or("No views")?
+            .min(1600);
+        let mut swapchain = session.create_swapchain(&xr::SwapchainCreateInfo {
+            create_flags: xr::SwapchainCreateFlags::EMPTY,
+            usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT,
+            format: format.as_raw() as _,
+            sample_count: 1,
+            width,
+            height,
+            face_count: 1,
+            array_size: 2,
+            mip_count: 1,
+        })?;
+        let textures = import_images(device, &swapchain, wf, width, height, 2)?;
+        let pipeline = scene_pipeline(device, wf, "fs");
         let buffers: Vec<_> = (0..2)
             .map(|_| {
                 device.create_buffer(&wgpu::BufferDescriptor {
@@ -332,13 +492,31 @@ mod native {
                 })
             })
             .collect();
+        let panel = if std::env::var_os("AURORA_XR_SPIKE_STEREO_ONLY").is_some() {
+            println!("Projection only (AURORA_XR_SPIKE_STEREO_ONLY)");
+            None
+        } else {
+            match Panel::new(xr, system, &session, device, queue, format, wf) {
+                Ok(panel) => {
+                    println!("Panel initialized: {PANEL_WIDTH}x{PANEL_HEIGHT}, {wf:?}, 1.5 m forward and 0.30 m below center");
+                    Some(panel)
+                }
+                Err(error) => {
+                    eprintln!("Panel unavailable, continuing with projection only: {error}");
+                    None
+                }
+            }
+        };
+        let _drain = DrainGpu(device);
+        let mut show_panel = panel.is_some();
+        let mut panel_frames = 0;
         let mut event = xr::EventDataBuffer::new();
         let mut running = false;
         let mut started = None;
         let mut requested = false;
         let deadline = Instant::now() + Duration::from_secs(35);
         let mut frames = 0;
-        loop {
+        'frames: loop {
             while let Some(e) = xr.poll_event(&mut event)? {
                 if let xr::Event::SessionStateChanged(e) = e {
                     // events of the previous cycle's session are not this one's
@@ -356,7 +534,7 @@ mod native {
                             session.end()?;
                             running = false;
                         }
-                        xr::SessionState::EXITING | xr::SessionState::LOSS_PENDING => break,
+                        xr::SessionState::EXITING | xr::SessionState::LOSS_PENDING => break 'frames,
                         _ => {}
                     }
                 }
@@ -448,21 +626,46 @@ mod native {
                     )
                 })
                 .collect();
-            stream.end(
-                frame.predicted_display_time,
-                xr::EnvironmentBlendMode::OPAQUE,
-                &[&xr::CompositionLayerProjection::new().space(&space).views(&layers)],
-            )?;
+            let projection = xr::CompositionLayerProjection::new().space(&space).views(&layers);
+            if let Some(panel) = panel.as_ref().filter(|_| show_panel) {
+                let quad = panel.layer();
+                match stream.end(
+                    frame.predicted_display_time,
+                    xr::EnvironmentBlendMode::OPAQUE,
+                    &[&projection, &quad],
+                ) {
+                    Ok(_) => panel_frames += 1,
+                    Err(error @ (xr::sys::Result::ERROR_LAYER_INVALID | xr::sys::Result::ERROR_LAYER_LIMIT_EXCEEDED)) => {
+                        // A failed end-frame is discarded. Submit projection alone on the next frame.
+                        eprintln!("Panel rejected, continuing with projection only: {error}");
+                        show_panel = false;
+                        continue;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            } else {
+                stream.end(frame.predicted_display_time, xr::EnvironmentBlendMode::OPAQUE, &[&projection])?;
+            }
             frames += 1;
         }
-        // One teardown wait is permitted; never wait for device idle in the frame loop.
-        device.poll(wgpu::PollType::wait_indefinitely())?;
-        drop(groups);
-        drop(buffers);
-        drop(pipeline);
-        drop(textures);
-        drop(swapchain);
-        println!("Rendered {frames} stereo frames");
+        println!("Submitted {frames} stereo frames ({panel_frames} with the floating panel)");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn xr_spike_panel_shader_validates() {
+        let module = naga::front::wgsl::parse_str(include_str!("xr_spike.wgsl")).expect("parse XR spike WGSL");
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .expect("validate XR spike WGSL");
+        assert!(
+            module
+                .entry_points
+                .iter()
+                .any(|entry| entry.name == "panel" && entry.stage == naga::ShaderStage::Fragment)
+        );
     }
 }

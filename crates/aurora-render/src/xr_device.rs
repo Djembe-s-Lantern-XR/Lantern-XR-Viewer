@@ -33,7 +33,9 @@ fn entry() -> Result<xr::Entry> {
 pub fn headset_ready() -> bool {
     let probe = || -> Result<()> {
         let entry = entry()?;
-        if !entry.enumerate_extensions()?.khr_vulkan_enable2 {
+        let available = entry.enumerate_extensions()?;
+        log::info!("OpenXR cylinder support={}", available.khr_composition_layer_cylinder);
+        if !available.khr_vulkan_enable2 {
             return Err("XR_KHR_vulkan_enable2 unavailable".into());
         }
         let mut extensions = xr::ExtensionSet::default();
@@ -71,23 +73,35 @@ impl Graphics {
         // runtime the system has active, with nothing installed beside the exe.
         let entry = entry()?;
         let available = entry.enumerate_extensions()?;
+        log::info!("OpenXR cylinder support={}", available.khr_composition_layer_cylinder);
         if !available.khr_vulkan_enable2 {
             return Err("XR_KHR_vulkan_enable2 unavailable".into());
         }
         let mut extensions = xr::ExtensionSet::default();
         extensions.khr_vulkan_enable2 = true;
-        let xr = entry.create_instance(
-            &xr::ApplicationInfo {
-                application_name: "Aurora Vulkan interoperability",
-                application_version: 0,
-                engine_name: "Aurora experiment",
-                engine_version: 0,
-                api_version: xr::Version::new(1, 0, 0),
-            },
-            &extensions,
-            &[],
-            &(),
-        )?;
+        let create = |extensions: &xr::ExtensionSet| {
+            entry.create_instance(
+                &xr::ApplicationInfo {
+                    application_name: "Aurora Vulkan interoperability",
+                    application_version: 0,
+                    engine_name: "Aurora experiment",
+                    engine_version: 0,
+                    api_version: xr::Version::new(1, 0, 0),
+                },
+                extensions,
+                &[],
+                &(),
+            )
+        };
+        extensions.khr_composition_layer_cylinder = available.khr_composition_layer_cylinder;
+        let xr = match create(&extensions) {
+            Err(e) if extensions.khr_composition_layer_cylinder => {
+                log::warn!("OpenXR optional cylinder rejected ({e}), retrying with quads");
+                extensions.khr_composition_layer_cylinder = false;
+                create(&extensions)?
+            }
+            result => result?,
+        };
         // Only for the log: a runtime that cannot say its name still works.
         match xr.properties() {
             Ok(properties) => log::info!("OpenXR runtime loaded: {}", runtime_class(&properties.runtime_name)),
@@ -315,13 +329,20 @@ impl Graphics {
             .iter()
             .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
             .ok_or("No graphics queue")? as u32;
-        let create_device = |fault: &crate::gpu_diagnostics::vulkan::Plan, dlss: bool| -> Result<_> {
-            let names = enabled(fault, dlss);
+        #[cfg(windows)]
+        let mut sharing = crate::xr_share::supported(raw_instance, physical, family);
+        #[cfg(not(windows))]
+        let mut sharing = false;
+        let create_device = |fault: &crate::gpu_diagnostics::vulkan::Plan, dlss: bool, share: bool| -> Result<_> {
+            let mut names = enabled(fault, dlss);
+            if share {
+                names.extend([ash::khr::external_memory_win32::NAME, ash::khr::win32_keyed_mutex::NAME]);
+            }
             let names: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
             let mut enabled_features = ha.physical_device_features(&device_extensions(fault), features);
             let queues = [vk::DeviceQueueCreateInfo::default()
                 .queue_family_index(family)
-                .queue_priorities(&[1.0])];
+                .queue_priorities(if share { &[1., 1.] } else { &[1.] })];
             let mut fault_feature = fault.feature();
             let mut create = vk::DeviceCreateInfo::default()
                 .queue_create_infos(&queues)
@@ -348,17 +369,32 @@ impl Graphics {
         // kept; refused with the DLSS extensions: opened as before, the fault
         // report asked for again, and DLSS is not offered in VR (Preferences
         // says why)
+        let mut open = |fault: &crate::gpu_diagnostics::vulkan::Plan, dlss| {
+            if sharing {
+                match create_device(fault, dlss, true) {
+                    Ok(raw) => return Ok(raw),
+                    Err(e) => {
+                        log::warn!("XR shared capture unavailable ({e}), retrying ordinary device");
+                        sharing = false;
+                    }
+                }
+            }
+            create_device(fault, dlss, false)
+        };
         let asked = *fault;
-        let (raw, with_dlss) = match fault.or_without(|fault| create_device(fault, with_dlss)) {
+        let (raw, with_dlss) = match fault.or_without(|fault| open(fault, with_dlss)) {
             Ok(raw) => (raw, with_dlss),
             Err(e) if with_dlss => {
                 log::error!("DLSS: the VR runtime refused the device with the DLSS extensions ({e}): opened without them, FSR draws");
                 *fault = asked;
-                (fault.or_without(|fault| create_device(fault, false))?, false)
+                (fault.or_without(|fault| open(fault, false))?, false)
             }
             Err(e) => return Err(e),
         };
-        let device_extensions = device_extensions(fault);
+        let mut device_extensions = device_extensions(fault);
+        if sharing {
+            device_extensions.extend([ash::khr::external_memory_win32::NAME, ash::khr::win32_keyed_mutex::NAME]);
+        }
         log::info!("OpenXR runtime created Vulkan device");
         // SAFETY: Runtime-created device belongs to the selected adapter and includes HAL features.
         let raw_device = unsafe { ash::Device::load(raw_instance.fp_v1_0(), vk::Device::from_raw(raw as _)) };

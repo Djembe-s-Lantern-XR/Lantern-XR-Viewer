@@ -516,6 +516,7 @@ pub struct Camera {
     vr_mode: Option<VrView>,
     seat_camera_heading: Option<f32>,
     vr_seat_turn: f32,
+    vr_ground_seated: bool,
     vr_native_pose: Option<(Vec3, Vec3)>,
     vr_center_offset: Vec3,
     vr_center_goal: Option<Vec3>,
@@ -532,6 +533,9 @@ pub struct Camera {
     vr_input: vr::FramingInput,
     vr_head: Option<aurora_render::HeadPose>,
     vr_heading_offset: f32,
+    pub(crate) vr_flight_pose: f32,
+    pub(crate) vr_floor: vr::FloorHeight,
+    vr_eye_bias: Vec3,
     vr_body_offset: Vec3,
     vr_last_frame: Option<Instant>,
     vr_last_eye: Option<Vec3>,
@@ -694,6 +698,7 @@ impl Default for Camera {
             vr_mode: None,
             seat_camera_heading: None,
             vr_seat_turn: 0.0,
+            vr_ground_seated: false,
             vr_native_pose: None,
             vr_center_offset: Vec3::ZERO,
             vr_center_goal: None,
@@ -710,6 +715,9 @@ impl Default for Camera {
             vr_input: vr::FramingInput::default(),
             vr_head: None,
             vr_heading_offset: 0.0,
+            vr_flight_pose: 1.,
+            vr_floor: vr::FloorHeight::default(),
+            vr_eye_bias: Vec3::ZERO,
             vr_body_offset: Vec3::ZERO,
             vr_last_frame: None,
             vr_last_eye: None,
@@ -885,7 +893,7 @@ impl Camera {
     }
 
     pub fn needs_animated_eyes(&self, agent: &AgentState, s: &CameraSettings) -> bool {
-        self.mouselook() && (agent.is_sitting() || s.mouselook_follow_eyes)
+        self.mouselook() && (agent.is_sitting() || s.mouselook_follow_eyes || (agent.flying && self.vr_mode == Some(VrView::FirstPerson)))
     }
 
     /// Body-part tracking needs the current skeleton pose before computing
@@ -3251,8 +3259,59 @@ impl Camera {
         }
         let world = &*world;
         let agent = &world.agent;
-        self.head = if self.vr_mode == Some(VrView::FirstPerson) && agent.is_sitting() {
-            self.mouselook_eye(agent, s, f)
+        self.head = if self.vr_mode == Some(VrView::FirstPerson) {
+            // Track the rendered root immediately. Filter only local pose changes,
+            // never HMD translation, tracking orientation or world-space motion.
+            let forward = (self.avatar.render_rotation * Vec3::X).with_z(0.).normalize_or(Vec3::X);
+            // Keep the avatar-relative head anchor shared by SL, Firestorm
+            // and Alchemy. Only trim the VR eye, in world Z after posing.
+            let [lead, base] = vr_eye_trim();
+            let lift = self.vr_floor.lift(base, agent.is_sitting(), agent.flying);
+            if agent.is_sitting() {
+                self.vr_eye_bias = Vec3::ZERO;
+                self.mouselook_eye(agent, s, f) + forward * lead + Vec3::Z * lift
+            } else if agent.flying {
+                // The flight pose can lean almost horizontally. The walking
+                // clamp would leave the camera behind the animated shoulders.
+                // Transform the CURRENT pose by the scene root; never smooth
+                // the avatar's translation or copy a joint rotation to the rig.
+                let (root, rotation) = world
+                    .objects
+                    .index_of_uuid(&world.agent_id)
+                    .and_then(|i| Scene::object_transform(world, i, f.now, 0))
+                    .map(|(p, r, _)| (p, r))
+                    .unwrap_or((self.avatar.render_root, self.avatar.render_rotation));
+                let rest = forward * 0.12 + Vec3::Z * HEAD_HEIGHT;
+                let offset = f
+                    .eye_midpoint
+                    .or(f.eye_offset)
+                    .or_else(|| f.head_offset.map(|p| p + Vec3::new(0.1, 0., 0.05)))
+                    .filter(|p| p.is_finite() && p.length() < 2.)
+                    .map_or(rest, |p| rotation * p);
+                let target = (offset - rest).clamp(Vec3::splat(-1.1), Vec3::splat(1.1)) * flight_influence() * self.vr_flight_pose;
+                self.vr_eye_bias.x = target.x;
+                self.vr_eye_bias.y = target.y;
+                // Follow large changes (takeoff, ascent) immediately. Only
+                // damp small vertical animation oscillations while hovering.
+                self.vr_eye_bias.z = if (target.z - self.vr_eye_bias.z).abs() > 0.16 || agent.velocity.z.abs() > 0.3 {
+                    target.z
+                } else {
+                    self.vr_eye_bias.z + (target.z - self.vr_eye_bias.z) * interpolant(0.085, dt)
+                };
+                root + rest + self.vr_eye_bias + forward * lead + Vec3::Z * lift
+            } else {
+                let rest = Vec3::new(0.12, 0., HEAD_HEIGHT);
+                let desired = f
+                    .eye_midpoint
+                    .filter(|v| v.is_finite())
+                    .or_else(|| f.head_offset.filter(|v| v.is_finite()).map(|h| h + Vec3::new(0.1, 0., 0.05)))
+                    .map_or(Vec3::ZERO, |v| {
+                        (self.avatar.render_rotation * v - forward * rest.x - Vec3::Z * rest.z)
+                            .clamp(Vec3::new(-0.035, -0.055, -0.24), Vec3::new(0.24, 0.055, 0.18))
+                    });
+                self.vr_eye_bias += (desired - self.vr_eye_bias) * interpolant(0.22, dt);
+                self.avatar.render_root + forward * (rest.x + lead) + Vec3::Z * (rest.z + lift) + self.vr_eye_bias
+            }
         } else {
             self.avatar.position + Vec3::Z * HEAD_HEIGHT
         };
@@ -3903,6 +3962,7 @@ impl Camera {
         self.vr_mode = Some(mode);
         self.seat_camera_heading = None;
         self.vr_seat_turn = 0.0;
+        self.vr_ground_seated = false;
         self.vr_frame_on_entry = mode == VrView::Avatar;
         self.vr_avatar_arrival = VrAvatarArrival::Idle;
         self.vr_head = None;
@@ -3916,6 +3976,7 @@ impl Camera {
         self.vr_travel_heading = (mode == VrView::Avatar).then_some(vr_forward);
         self.vr_input = vr::FramingInput::default();
         self.vr_heading_offset = 0.0;
+        self.vr_eye_bias = Vec3::ZERO;
         self.vr_body_offset = Vec3::ZERO;
         self.vr_last_frame = None;
         self.vr_last_eye = None;
@@ -4030,7 +4091,38 @@ impl Camera {
     pub fn update_vr(&mut self, world: &mut World, settings: &CameraSettings, frame: &FrameInput, rig_yaw: f32) {
         let sampled_forward =
             (self.vr_mode == Some(VrView::Avatar)).then(|| self.vr_view(rig_yaw).inverse().transform_vector3(Vec3::NEG_Z));
+        let entering_seat = self.seat_camera_heading.is_none();
         self.follow_seated_camera(world, settings, frame.now);
+        let ground = world.agent.ground_sit && !world.agent.seated;
+        let landed = ground && !self.vr_ground_seated;
+        self.vr_ground_seated = ground;
+        if !world.agent.is_sitting() {
+            self.vr_seat_turn = 0.;
+        } else if landed || (entering_seat && self.seat_camera_heading.is_some()) {
+            // Use rendered facing for the initial alignment. World-up twist
+            // is for following vehicle rotation, especially at steep pitch.
+            let heading = Self::vr_avatar_yaw(world, settings, frame.now);
+            // Aim once along the seated avatar, compensating the yaw the
+            // compositor will apply. Keep tracking and vehicle turns live.
+            let head_yaw = self.vr_head.map_or(0., |head| {
+                let base = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, Vec3::X, Vec3::Z);
+                vr_walk_yaw(base, head.rotation)
+            });
+            let desired = heading - head_yaw;
+            match self.vr_mode {
+                Some(VrView::FirstPerson) => {
+                    self.vr_seat_turn = (desired - rig_yaw + PI).rem_euclid(TAU) - PI;
+                }
+                Some(VrView::Avatar) if self.focus_on_avatar || self.gamepad_avatar_target() == Some(self.own) => {
+                    self.vr_travel_heading = Some(Quat::from_rotation_z(desired) * Vec3::X);
+                    self.vr_frame_on_entry = true;
+                    self.avatar_pan_offset = Vec3::ZERO;
+                    self.vr_pan_offset = Vec3::ZERO;
+                    self.gamepad_pan_active = false;
+                }
+                _ => {}
+            }
+        }
         let avatar = self.vr_mode == Some(VrView::Avatar);
         if avatar {
             if self.vr_input.zoom != 0.0
@@ -4334,6 +4426,31 @@ impl Camera {
 }
 
 /// Height of the eyes above the avatar's position (mouselook, unlockView).
+fn flight_influence() -> f32 {
+    static FACTOR: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *FACTOR.get_or_init(|| {
+        std::env::var("AURORA_VR_FLIGHT_POSE")
+            .ok()
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|x| x.is_finite())
+            .unwrap_or(1.)
+            .clamp(0., 1.)
+    })
+}
+fn vr_eye_trim() -> [f32; 2] {
+    static TRIM: std::sync::OnceLock<[f32; 2]> = std::sync::OnceLock::new();
+    *TRIM.get_or_init(|| {
+        let read = |key, fallback| {
+            std::env::var(key)
+                .ok()
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|x| x.is_finite())
+                .unwrap_or(fallback)
+                .clamp(-0.10, 0.15)
+        };
+        [read("AURORA_VR_EYE_FORWARD_M", 0.045), read("AURORA_VR_EYE_UP_M", 0.)]
+    })
+}
 const HEAD_HEIGHT: f32 = 0.7;
 
 /// Our avatar's root, position and seat this frame.
@@ -10113,6 +10230,164 @@ mod tests {
     }
 
     #[test]
+    fn vr1071_automatic_seat_alignment_accounts_for_head_turn_once() {
+        use aurora_render::stereo_view::RigMode;
+        let settings = CameraSettings::default();
+        for (mode, rig) in [(VrView::FirstPerson, RigMode::FirstPerson), (VrView::Avatar, RigMode::Avatar)] {
+            for ground in [false, true] {
+                let mut world = hover_world(!ground);
+                let mut camera = Camera::default();
+                settle(&mut camera, &mut world, &settings);
+                let facing = Camera::vr_avatar_yaw(&world, &settings, Instant::now());
+                let yaw = camera.enter_vr_mode(mode, &mut world.agent, &settings, facing + 0.8);
+                world.agent.ground_sit = ground;
+                for turn in [0.55, 0.8] {
+                    let rotation = Quat::from_rotation_y(turn);
+                    camera.vr_tracking(Some(aurora_render::HeadPose {
+                        rotation,
+                        position: Vec3::ZERO,
+                        rig_position: Vec3::ZERO,
+                        generation: 1,
+                        origin: None,
+                        revision: 0,
+                        sampled: Instant::now(),
+                        mode: rig,
+                    }));
+                    camera.update_vr(&mut world, &settings, &frame(0.016), yaw);
+                    let look = vr_walk_yaw(camera.vr_view(yaw), rotation);
+                    let error = (look - facing - (turn - 0.55) + PI).rem_euclid(TAU) - PI;
+                    assert!(error.abs() < 0.002, "{mode:?} {turn} {look} {facing}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn vr_transition_to_seat_aligns_once_and_standing_removes_bias() {
+        let settings = CameraSettings::default();
+        let mut world = hover_world(true);
+        let facing = Camera::vr_avatar_yaw(&world, &settings, Instant::now());
+        let yaw = facing + 1.;
+        let mut camera = Camera::default();
+        camera.enter_vr_mode(VrView::FirstPerson, &mut world.agent, &settings, yaw);
+        for delta in [0., 0.25] {
+            camera.update_vr(&mut world, &settings, &frame(0.016), yaw + delta);
+            let dir = camera.vr_view(yaw + delta).inverse().transform_vector3(Vec3::NEG_Z);
+            assert!(dir.abs_diff_eq(Quat::from_rotation_z(facing + delta) * Vec3::X, 1e-4));
+        }
+        world.agent.seated = false;
+        camera.update_vr(&mut world, &settings, &frame(0.016), yaw);
+        assert_eq!(camera.vr_seat_turn, 0.);
+    }
+    #[test]
+    fn vr_flight_follows_large_posed_offsets_and_keeps_view_level() {
+        let mut world = hover_world(false);
+        let settings = CameraSettings::default();
+        let mut camera = Camera::default();
+        camera.enter_vr_mode(VrView::FirstPerson, &mut world.agent, &settings, 0.);
+        world.agent.flying = true;
+        assert!(camera.needs_animated_eyes(&world.agent, &settings));
+        let mut input = frame(0.016);
+        input.eye_midpoint = Some(Vec3::new(0.62, 0., 0.28));
+        camera.update_vr(&mut world, &settings, &input, 0.);
+        let view = camera.vr_view(0.).inverse();
+        let eye = view.w_axis.truncate() - camera.avatar.render_root;
+        assert!(eye.truncate().length() > 0.5 && eye.z < 0.45);
+        assert!(view.transform_vector3(Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-5));
+    }
+    #[test]
+    fn vr_standing_eye_follows_root_without_animation_rotation() {
+        let mut world = hover_world(false);
+        let mut camera = Camera::default();
+        let settings = CameraSettings::default();
+        camera.enter_vr_mode(VrView::FirstPerson, &mut world.agent, &settings, 0.);
+        for flying in [false, true] {
+            world.agent.flying = flying;
+            let mut f = frame(0.016);
+            f.eye_midpoint = Some(Vec3::new(0.3, -0.04, 0.58));
+            camera.update_vr(&mut world, &settings, &f, 0.);
+            let view = camera.vr_view(0.).inverse();
+            assert!(view.transform_vector3(Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-5));
+            let anchor = view.w_axis.truncate() - camera.avatar.render_root;
+            assert!(anchor.truncate().length() > 0.1);
+            assert!((anchor.z - HEAD_HEIGHT).abs() < 0.03);
+        }
+    }
+    #[test]
+    fn vr_floor_profiles_respect_overrides_trim_and_flight() {
+        use vr::{FloorHeight, FloorMode};
+        let mut floor = FloorHeight {
+            standing_cm: 10,
+            sitting_cm: -15,
+            use_height: FloorMode::Avatar,
+        };
+        assert!((floor.lift(0., false, false) + 0.10).abs() < 1e-6);
+        assert!((floor.lift(0., true, false) - 0.15).abs() < 1e-6);
+        assert_eq!(floor.lift(-0.06, false, false), -0.10);
+        assert_eq!(floor.lift(0.06, true, false), 0.15);
+        floor.use_height = FloorMode::Sitting;
+        assert!(floor.lift(0., false, false) > 0.);
+        floor.use_height = FloorMode::Standing;
+        assert!(floor.lift(0., true, false) < 0.);
+        assert_eq!(floor.lift(0.02, false, true), 0.02);
+        assert_eq!(FloorHeight::default().lift(0.05, true, false), 0.05);
+    }
+
+    #[test]
+    fn vr_floor_moves_both_eyes_preserving_room_motion_and_avatar() {
+        use aurora_render::stereo_view::{Anchor, Pose, RigMode};
+        let settings = CameraSettings::default();
+        for (seat, ground) in [(false, false), (true, false), (false, true)] {
+            let mut world = hover_world(seat);
+            world.agent.ground_sit = ground;
+            let mut camera = Camera::default();
+            settle(&mut camera, &mut world, &settings);
+            let yaw = camera.enter_vr_mode(VrView::FirstPerson, &mut world.agent, &settings, 0.);
+            camera.update_vr(&mut world, &settings, &frame(0.016), yaw);
+            let view = camera.vr_view(yaw);
+            let root = camera.vr_body_root();
+            let eye = camera.position;
+            let head = Pose {
+                position: Vec3::Y * 1.22,
+                orientation: Quat::IDENTITY,
+            };
+            let mut anchor = Anchor::new(view, head).unwrap();
+            anchor.follow_head(view, head, RigMode::FirstPerson).unwrap();
+            assert!(anchor.head_position(head).unwrap().abs_diff_eq(eye, 5e-5));
+            let leaned = Pose {
+                position: head.position + Vec3::Y * 0.08,
+                ..head
+            };
+            let eyes = [-0.032, 0.032].map(|x| Pose {
+                position: leaned.position + Vec3::X * x,
+                ..head
+            });
+            let original = eyes.map(|p| anchor.head_position(p).unwrap());
+            let physical = camera.vr_body_goal(vr_sample(&anchor, leaned, view, RigMode::FirstPerson)).physical;
+            let adjusted = vr::FloorHeight {
+                standing_cm: 3,
+                sitting_cm: -4,
+                ..Default::default()
+            };
+            for (floor, dz) in [
+                (adjusted, if seat || ground { 0.04 } else { -0.03 }),
+                (vr::FloorHeight::default(), 0.),
+            ] {
+                camera.vr_floor = floor;
+                camera.update_vr(&mut world, &settings, &frame(0.016), yaw);
+                let view = camera.vr_view(yaw);
+                anchor.follow_head(view, leaned, RigMode::FirstPerson).unwrap();
+                for (pose, before) in eyes.into_iter().zip(original) {
+                    assert!(anchor.head_position(pose).unwrap().abs_diff_eq(before + Vec3::Z * dz, 5e-5));
+                }
+                assert!(camera.position.abs_diff_eq(eye + Vec3::Z * dz, 5e-5));
+                let sample = vr_sample(&anchor, leaned, view, RigMode::FirstPerson);
+                assert!(camera.vr_body_goal(sample).physical.abs_diff_eq(physical, 5e-5));
+                assert_eq!(camera.vr_body_root(), root);
+            }
+        }
+    }
+
+    #[test]
     fn vr_seated_first_person_uses_posed_eyes_on_entry_and_mode_switch() {
         let settings = CameraSettings::default();
         for ground in [false, true] {
@@ -10129,11 +10404,19 @@ mod tests {
                     if mode != VrView::FirstPerson {
                         continue;
                     }
-                    let expected = camera.mouselook_eye(&world.agent, &settings, &frame);
+                    let [lead, lift] = vr_eye_trim();
+                    let expected = camera.mouselook_eye(&world.agent, &settings, &frame)
+                        + (camera.avatar.render_rotation * Vec3::X).with_z(0.).normalize_or(Vec3::X) * lead
+                        + Vec3::Z * lift;
                     let inverse = camera.vr_view(0.4).inverse();
-                    assert!(inverse.w_axis.truncate().abs_diff_eq(expected, 1e-5));
+                    // At 128 metres one f32 ULP already exceeds 1e-5 m. Allow
+                    // two for matrix inversion. Check the actual rig exactly below.
+                    assert!(
+                        inverse.w_axis.truncate().abs_diff_eq(expected, 2.0 * 128.0 * f32::EPSILON),
+                        "{inverse:?} expected {expected:?}"
+                    );
                     assert!(inverse.transform_vector3(Vec3::NEG_Z).z.abs() < 1e-5);
-                    assert!(camera.position.abs_diff_eq(expected, 1e-5));
+                    assert_eq!(camera.position, expected);
                 }
             }
         }

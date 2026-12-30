@@ -787,6 +787,14 @@ impl<'a> Cx<'a> {
         self.last = None;
     }
 
+    // The experimental workspace lives in the disposable VR profile. Never
+    // emit its controls while counting, resetting or searching desktop rows.
+    pub fn vr_workspace(&mut self) {
+        if self.mode == Mode::Show && self.pick.is_none() {
+            crate::app::vr_chat::toolbar_preferences(self.ui, &self.p);
+        }
+    }
+
     /// A line of text under the group's title (shown on the page only).
     pub fn note(&mut self, text: &str) {
         if self.mode != Mode::Show || self.pick.is_some() {

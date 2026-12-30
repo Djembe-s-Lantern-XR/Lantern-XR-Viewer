@@ -28,7 +28,6 @@ impl App {
             .with_inner_size(plan.size)
             .with_min_inner_size(winit::dpi::LogicalSize::new(800, 560))
             .with_fullscreen(plan.fullscreen.clone().filter(|_| !crate::window_show::FULLSCREEN_ON_SHOW))
-            // none yet at start (it is decoded in the background)
             .with_window_icon(self.window_icon.clone());
         if let Some(position) = plan.position {
             attrs = attrs.with_position(position);

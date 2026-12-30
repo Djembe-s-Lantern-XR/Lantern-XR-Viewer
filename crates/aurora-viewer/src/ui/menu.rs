@@ -145,6 +145,12 @@ pub(crate) fn is_menu_layer(ctx: &egui::Context, layer: LayerId) -> bool {
 }
 
 /// `body`, as the content of a menu's popup, noting its layer first.
+pub(crate) fn spatial_surface(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("xr room menu"), true));
+}
+fn is_spatial(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::unique("xr room menu"))).unwrap_or(false)
+}
 fn noted<R>(body: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
     move |ui| {
         note_menu_layer(ui);
@@ -161,7 +167,7 @@ const FRAME_ROOM: f32 = 2.0 * (4.0 + 1.0);
 /// the system would.
 fn window_room(ctx: &egui::Context) -> Vec2 {
     let mut room = ctx.content_rect().size() - Vec2::splat(FRAME_ROOM);
-    if ctx.viewport_id() != egui::ViewportId::ROOT {
+    if ctx.viewport_id() != egui::ViewportId::ROOT || is_spatial(ctx) {
         // (the strip of the theme's scroll bar, which `fitted` shows when
         // the menu is taller than the window)
         room.x -= super::widgets::reserved_scroll_style().allocated_width();
@@ -329,7 +335,7 @@ fn row_room(ui: &Ui) -> f32 {
 /// under 800 × 560 (app/gpu_recovery.rs): its menus are left as they are.
 /// Not in the Legacy Viewer, whose floaters stay inside its window.
 fn fitted<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
-    if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
+    if ui.ctx().viewport_id() == egui::ViewportId::ROOT && !is_spatial(ui.ctx()) {
         return body(ui);
     }
     crate::ui::scroll_area::ScrollArea::vertical()
@@ -662,9 +668,14 @@ fn context_menu_popup(popup: Popup<'_>, p: &Palette, requested: bool, body: &mut
     let close = PopupCloseBehavior::CloseOnClickOutside;
     // below-right of the pointer like the world menu, pushed back into the
     // window by the area's constraint instead of flipping above it
+    let flips: &[egui::RectAlign] = if super::widgets::is_xr_host(&ctx) {
+        &[egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_START, egui::RectAlign::TOP_END]
+    } else {
+        &[]
+    };
     let shown = popup
         .align(egui::RectAlign::BOTTOM_START)
-        .align_alternatives(&[])
+        .align_alternatives(flips)
         .close_behavior(close)
         .style(style(p))
         .show(noted(|ui| {

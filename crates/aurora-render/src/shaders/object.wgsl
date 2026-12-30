@@ -1003,6 +1003,12 @@ var<private> hud_pass: bool = false;
 
 @fragment
 fn fs_hud(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // The XR projection can bring parked pages back into the frustum.
+    // Clip in Aurora's original HUD viewport, even for partial triangles.
+    if (frame.eye.w > 0.5) {
+        let original = frame.inv_view_proj * vec4<f32>(in.world_pos, 1.0);
+        if (any(abs(original.xy) > vec2<f32>(original.w))) { discard; }
+    }
     let rec = records[in.record];
     // LLGLSPipeline / LLRenderPass::pushGLTFBatch (indra/llrender/llglstates.h,
     // indra/newview/lldrawpool.cpp, originally LGPL 2.1): back faces are

@@ -1,0 +1,24 @@
+name: Suggest a feature
+description: Suggestion for Lantern XR. For sensitive issues read SECURITY.md.
+body:
+  - type: markdown
+    attributes:
+      value: "Assume everyone can read this. Keep identities, log files, credentials, locations and private content out of your report."
+  - type: textarea
+    id: field1
+    attributes:
+      label: "What would you like to accomplish?"
+    validations:
+      required: true
+  - type: textarea
+    id: field2
+    attributes:
+      label: "Which controls or workflow would help?"
+    validations:
+      required: true
+  - type: textarea
+    id: field3
+    attributes:
+      label: "How should this work in desktop or VR mode?"
+    validations:
+      required: true

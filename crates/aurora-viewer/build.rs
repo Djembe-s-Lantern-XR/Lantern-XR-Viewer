@@ -29,6 +29,10 @@ fn main() {
         // table, where the NVIDIA and AMD drivers look for them: a Rust
         // executable exports nothing on its own
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            // Loading a named graphics preset builds another Settings default
+            // inside the deserializer. Leave headroom beyond the 1 MiB MSVC
+            // default on the viewer's main thread. Keep demand paging.
+            println!("cargo:rustc-link-arg-bin=aurora-viewer=/STACK:8388608");
             for symbol in ["NvOptimusEnablement", "AmdPowerXpressRequestHighPerformance"] {
                 println!("cargo:rustc-link-arg-bin=aurora-viewer=/EXPORT:{symbol},DATA");
             }
@@ -78,7 +82,7 @@ fn windows_resources() {
     // differ from one checkout to the next. MSVC's rc.exe runs in the crate's
     // folder and takes a relative one; windres (GNU) runs elsewhere and would
     // look there first, so it keeps the absolute one.
-    let relative = "../../assets/branding/aurora.ico";
+    let relative = "../../assets/lantern-xr/identity/Lantern-XR.ico";
     let absolute = Path::new(&manifest).join(relative).display().to_string();
     println!("cargo:rerun-if-changed={absolute}");
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
@@ -95,9 +99,9 @@ fn windows_resources() {
 
     let mut res = winresource::WindowsResource::new();
     res.set_icon(icon)
-        .set("ProductName", "Aurora Viewer")
-        .set("FileDescription", "Aurora Viewer")
-        .set("OriginalFilename", "aurora-viewer.exe")
+        .set("ProductName", "Lantern XR Public Beta 4")
+        .set("FileDescription", "Lantern XR Public Beta 4")
+        .set("OriginalFilename", "LanternXR-PublicBeta.exe")
         .set("ProductVersion", &display)
         .set("FileVersion", &display)
         .set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed)

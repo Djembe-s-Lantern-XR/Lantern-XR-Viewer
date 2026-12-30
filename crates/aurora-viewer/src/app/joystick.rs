@@ -138,6 +138,7 @@ impl App {
         self.joystick.active = mode == VrView::Flycam;
         self.joystick.flycam_gamepad = self.settings.gamepad.enabled;
         self.vr_mode = Some(mode);
+        self.vr_chat.set_camera_mode(mode);
         self.check_temp_run();
         self.last_tap = None;
     }
@@ -196,6 +197,29 @@ impl App {
             self.world.agent.yaw = previous_body_yaw;
             return;
         }
+        let (walk, controller_turn, aim) = self.vr_chat.spatial_motion(dt);
+        if !self.world.agent.rotate_grabbed {
+            if self.vr_mode == Some(crate::camera::VrView::Avatar) {
+                self.camera.joystick_orbit_yaw(controller_turn * 10., 0.1, &mut self.world.agent);
+            } else {
+                self.world.agent.yaw += controller_turn;
+            }
+        }
+        let walking = walk.length_squared() > 0.;
+        apply_walk_stick(&mut self.input, walk);
+        self.input.vr_flight_pitch = self
+            .vr_chat
+            .flight_pitch(self.vr_head_rotation, self.world.agent.flying, self.input.forward)
+            .map(|pitch| if self.input.up || self.input.down { 0. } else { pitch });
+        let heading = if self.input.vr_flight_pitch.is_some() {
+            self.vr_head_rotation
+        } else if walking && self.vr_chat.rig_movement() {
+            glam::Quat::IDENTITY
+        } else if walking {
+            self.vr_head_rotation * aim
+        } else {
+            self.vr_head_rotation
+        };
         // VR first person with mouse look off turns the rig with the turn
         // keys, so the pad's gradual turn joins them there. The pad's Left
         // and Right buttons are already left out of the held buttons while
@@ -229,9 +253,14 @@ impl App {
         }
         let translating = self.input.forward || self.input.back || self.input.strafe_left || self.input.strafe_right;
         self.world.agent.yaw = if translating || key_yaw != 0.0 {
-            crate::camera::vr_walk_yaw(self.camera.vr_view(self.vr_rig_yaw), self.vr_head_rotation) + if avatar { turn } else { 0.0 }
+            crate::camera::vr_walk_yaw(self.camera.vr_view(self.vr_rig_yaw), heading) + if avatar { turn } else { 0.0 }
         } else {
             previous_body_yaw
+                + if !avatar && !self.world.agent.rotate_grabbed {
+                    controller_turn + turn
+                } else {
+                    0.
+                }
         };
     }
 
@@ -276,9 +305,14 @@ impl App {
         let facing = head.map_or(self.world.agent.yaw, |pose| {
             crate::camera::vr_walk_yaw(self.camera.vr_view(self.vr_rig_yaw), pose.rotation)
         });
-        if allowed && head.is_some() {
-            self.world.agent.yaw = facing;
-        }
+        self.world.agent.yaw += self.vr_chat.body_turn(
+            facing - self.world.agent.yaw,
+            dt,
+            allowed && head.is_some() && !manual && !self.world.agent.rotate_grabbed,
+        );
+        let facing = self.world.agent.yaw;
+        let allowed = allowed && !self.vr_chat.lock_body() && !self.vr_chat.editing_physical();
+        self.vr_body_follow.trigger_metres = Some(self.vr_chat.physical_threshold());
         let command = self.vr_body_follow.step_facing(
             self.camera.vr_body_root(),
             self.world.agent.velocity,
@@ -290,6 +324,14 @@ impl App {
         );
         self.vr_follow_flags = None;
         if let Some(command) = command {
+            crate::app::vr_chat::click::trace(|| {
+                format!(
+                    "body follow allowed={allowed} manual={manual} forward={} brake={} speed={:.3}",
+                    command.forward,
+                    command.braking,
+                    self.world.agent.velocity.length()
+                )
+            });
             self.input = MoveInput::default();
             self.vr_follow_flags = Some(if command.braking {
                 aurora_net::control::STOP
@@ -312,7 +354,7 @@ impl App {
                 0
             });
         }
-        let run = self.always_run || self.temp_run.is_some() || self.joystick.running;
+        let run = self.walk_run();
         if let Some(run) = self.vr_walk_override.update(command.is_some(), run) {
             self.send(aurora_net::NetCommand::SetAlwaysRun(run));
         }
@@ -446,7 +488,7 @@ impl App {
             && axes[0].hypot(axes[1]) > run_threshold;
         if running != self.joystick.running {
             self.joystick.running = running;
-            if !self.always_run && self.temp_run.is_none() {
+            if !self.always_run && !self.vr_run && self.temp_run.is_none() {
                 self.send(aurora_net::NetCommand::SetAlwaysRun(running));
             }
         }
@@ -509,14 +551,22 @@ impl App {
             }
             let mut axes = m.axes;
             if self.vr_camera.is_some() {
+                let mut lift = 0.;
                 if self.vr_focused {
+                    if self.vr_mode == Some(crate::camera::VrView::Flycam) {
+                        let (stick, turn, vertical) = self.vr_chat.flycam_motion(dt);
+                        axes[0] += stick.y;
+                        axes[1] -= stick.x;
+                        lift = vertical;
+                        cam.rotation = (glam::Quat::from_rotation_z(turn) * cam.rotation).normalize();
+                    }
                     axes[0] += (i32::from(keys.forward) - i32::from(keys.back)) as f32;
                     axes[1] += (i32::from(keys.strafe_left) - i32::from(keys.strafe_right)) as f32;
                     axes[5] += keys.keyboard_yaw();
                 }
                 axes = crate::joystick::flycam::vr_axes(axes, self.vr_head_rotation);
                 if self.vr_focused {
-                    axes[2] += (i32::from(keys.up) - i32::from(keys.down)) as f32;
+                    axes[2] += lift + (i32::from(keys.up) - i32::from(keys.down)) as f32;
                 }
                 let forward = cam.forward();
                 let heading = glam::Vec3::new(forward.x, forward.y, 0.0).normalize_or(glam::Vec3::X);
@@ -1132,6 +1182,18 @@ fn vr_turn_input(grabbed: bool, key_yaw: f32, stick_yaw: f32) -> (f32, f32, f32,
 /// the turn keys left unconsumed do (`vr_sends_digital_turns`).
 fn vr_rig_takes_pad_yaw(view: Option<crate::camera::VrView>, mouse_look: bool, grabbed: bool) -> bool {
     view == Some(crate::camera::VrView::FirstPerson) && !mouse_look && !grabbed
+}
+
+pub(super) fn apply_walk_stick(input: &mut MoveInput, walk: glam::Vec2) {
+    if walk.length_squared() > 0. {
+        let axis = walk.normalize();
+        input.forward |= axis.y > 0.38;
+        input.back |= axis.y < -0.38;
+        input.strafe_left |= axis.x < -0.38;
+        input.strafe_right |= axis.x > 0.38;
+        input.nudge_fb = false;
+        input.nudge_lr = false;
+    }
 }
 
 /// Whether the player moves the avatar by hand, which holds the VR body

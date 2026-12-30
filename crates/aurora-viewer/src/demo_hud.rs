@@ -134,6 +134,35 @@ fn hud_child() -> ObjectUpdate {
     child
 }
 
+/// Alternate overlapping controls, with the inactive page parked above
+/// the normal viewport as it would be by a scripted attachment.
+pub fn pages(second: bool) -> NetEvent {
+    let mut first = hud_child();
+    let mut other = hud_child();
+    first.text = "Page A\nPiano".into();
+    first.text_color = [32, 235, 245, 255];
+    other.text = "Page B\nStrings".into();
+    other.text_color = [255, 138, 58, 235];
+    let mut marker = hud_child();
+    marker.local_id = 8243;
+    marker.full_id = u(8243);
+    marker.position.z -= 0.125;
+    marker.text = if second { "Bar 02" } else { "Bar 01" }.into();
+    marker.text_color = [255, 226, 82, 192];
+    other.local_id = 8242;
+    other.full_id = u(8242);
+    other.texture_entry = Some(te([0.98, 0.32, 0.12, 1.], 0, false, 0.));
+    if second {
+        first.position.z += 1.5;
+    } else {
+        other.position.z += 1.5;
+    }
+    NetEvent::ObjectUpdates {
+        handle: HANDLE,
+        objects: vec![first, other, marker],
+    }
+}
+
 pub fn events() -> Vec<NetEvent> {
     let mut objects: Vec<_> = (31..=38).map(|point| object(point, false)).collect();
     objects.push(hud_child());
@@ -348,7 +377,7 @@ pub fn reply(cmd: &aurora_net::NetCommand) -> Option<Vec<NetEvent>> {
     let aurora_net::NetCommand::ObjectRelease { local_id, .. } = cmd else {
         return None;
     };
-    let point = if *local_id == CHILD {
+    let point = if matches!(*local_id, CHILD | 8242) {
         31
     } else {
         u8::try_from(local_id.checked_sub(8200)?).ok()?
@@ -397,6 +426,9 @@ pub fn seed_inventory(world: &mut crate::world::World) {
             let mut item = prototype.clone();
             item.id = object(point, false).full_id;
             item.name = aurora_i18n::tr!("demo-hud-demo-hud", point = format!("{}", point));
+            if point == 31 && std::env::var("AURORA_DEMO_HUDS").is_ok_and(|m| m == "pages") {
+                item.name = aurora_i18n::tr!("ui-vr-hud-pages").to_owned();
+            }
             item.flags = point as u32;
             item
         })
@@ -420,6 +452,20 @@ pub fn seed_inventory(world: &mut crate::world::World) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn vr_hud_pages_alternate_one_parked_control() {
+        for second in [false, true] {
+            let NetEvent::ObjectUpdates { objects, .. } = pages(second) else {
+                unreachable!()
+            };
+            assert_ne!(objects[0].full_id, objects[1].full_id);
+            assert!(objects[usize::from(second)].text.contains('\n'));
+            assert_eq!(objects[2].text, if second { "Bar 02" } else { "Bar 01" });
+            assert_ne!(objects[2].text_color, objects[0].text_color);
+            assert_eq!(objects[usize::from(second)].position.z, hud_child().position.z);
+            assert!(objects[usize::from(!second)].position.z > 1.);
+        }
+    }
     #[test]
     fn folding_panels_have_only_one_visible_face_and_opposite_orientations() {
         let NetEvent::ObjectUpdates { objects, .. } = face_events(false).remove(0) else {

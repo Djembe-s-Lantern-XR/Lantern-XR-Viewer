@@ -70,6 +70,7 @@ mod channel;
 mod close_all;
 mod completion;
 mod compose;
+pub(crate) use compose::{offline_im_panel, panel as vr_compose};
 mod console;
 mod conv_menu;
 pub mod conversation_options;
@@ -869,6 +870,24 @@ impl ChatUi {
         } else {
             self.popped.raise(None, true);
         }
+    }
+
+    pub(crate) fn vr_nearby_open(&self) -> bool {
+        self.popped.shown(None)
+    }
+
+    pub(crate) fn set_vr_nearby(&mut self, ctx: &egui::Context, open: bool) {
+        if open {
+            self.popped.pop_out(None, false, false, true);
+            super::widgets::expand_floater(ctx, &popout::floater_id(None));
+        } else if self.popped.remove(None) && self.selected.is_none() {
+            self.contacts = false;
+        }
+    }
+
+    pub(crate) fn restore_desktop_nearby(&mut self, settings: &crate::settings::Settings) {
+        self.popped.remove(None);
+        self.popped.restore_nearby(settings.nearby_chat_window);
     }
 
     /// Communicate › Nearby Chat (menu_viewer.xml, `control|H`,
@@ -3515,6 +3534,21 @@ fn shown_text(world: &World, scope: NameScope, line: &crate::world::ChatLine, na
         .collect()
 }
 
+/// A plain, read-only presentation of the same chat wording as Conversations.
+pub(crate) fn vr_row(world: &World, line: &crate::world::ChatLine) -> aurora_render::VrChatRow {
+    let own = world.social.name_in(NameScope::Roster, &world.agent_id);
+    let name = sender_name(world, &own, line);
+    let italic = !line.kind.is_notice() && emote_action(line).is_some();
+    let prefix = copy_prefix(line, &name);
+    aurora_render::VrChatRow {
+        prefix,
+        text: shown_text(world, NameScope::World, line, &name),
+        name_color: super::colors::contact_sender_color(line, world).unwrap_or_else(|| super::colors::sender_color(line)),
+        text_color: super::colors::chat_color(line, world),
+        italic,
+    }
+}
+
 /// What a line starts with in a transcript copy (Ctrl+A, or "Copy the
 /// message" with nothing selected), as Firestorm's transcript lines:
 /// "[12:34] Name: " ("[12:34] " for an emote or a notice, whose text says
@@ -4040,13 +4074,15 @@ fn conversation_lines(ui: &mut egui::Ui, p: &Palette, l: Lines, st: &mut ChatUi,
             to_field = select_lines(ui, &content, &drawn, selection, &copied);
             if matches!(rows, Rows::Thread(_)) {
                 line_menu::demo_mark(ui, &drawn);
+            }
+            {
                 let first = clock.first;
                 line_menu::message(
                     &content,
                     menu,
                     &drawn,
                     |seq| seq.checked_sub(first).and_then(|i| lines.get(i as usize)),
-                    |seq| selection.of_row(seq).map(|_| copied.text(selection)),
+                    |seq| (selection.covers_head(seq) || selection.of_row(seq).is_some()).then(|| copied.text(selection)),
                 );
             }
         });
@@ -4078,9 +4114,19 @@ fn conversation_lines(ui: &mut egui::Ui, p: &Palette, l: Lines, st: &mut ChatUi,
     }
     line_menu::show(ui, menu, p, |ui, target| {
         if let Some(sender) = target.sender {
+            if let Some(text) = &target.selected_text {
+                if super::menu::item(ui, p, "copy-filled", aurora_i18n::tr!("common-copy")) {
+                    ui.ctx().copy_text(text.clone());
+                }
+                super::menu::separator(ui, p);
+            }
             sender_menu(ui, p, w, sender, env.names, &target.line);
-        } else if let Rows::Thread(th) = &mut rows {
-            thread::message_menu(ui, &env, th, target);
+        } else {
+            let thread = match &mut rows {
+                Rows::Thread(th) => Some(&mut **th),
+                Rows::Classic(_) => None,
+            };
+            thread::message_menu(ui, &env, thread, target);
         }
     });
     to_field
@@ -5248,16 +5294,7 @@ fn classic_pane(
             }
             let has_text = !draft.trim().is_empty();
             send_clicked = send_button(ui, p, icons, has_text).clicked() && has_text;
-            let local = st.selected.is_none();
-            let field = output.response.response;
-            // the hint of the keys hides the last line while typing (#3211)
-            if !draft.is_empty() && field.has_focus() {
-                field
-            } else {
-                field.on_hover_ui(|ui| {
-                    ui.label(shortcuts::tip(&shortcuts::get(ui.ctx()), local, false));
-                })
-            }
+            output.response.response
         })
         .inner;
     if !st.recent_emojis.above {
@@ -6449,9 +6486,7 @@ pub(crate) fn bar_input(
             output
         })
         .inner;
-    let resp = output.response.response.on_hover_ui(|ui| {
-        ui.label(shortcuts::tip(&shortcuts::get(ui.ctx()), true, true));
-    });
+    let resp = output.response.response;
     // the Enter that asked for the keyboard (start_chat) is not one typed
     // in the field: taken as Enter on an empty bar, it handed the keyboard
     // straight back to the world
@@ -6522,6 +6557,19 @@ pub(crate) fn bar_input(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vr_lifecycle_nearby_chat_reopens_without_duplicate_windows() {
+        let mut chat = ChatUi::default();
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            chat.set_vr_nearby(&ctx, true);
+            assert_eq!(chat.popped.conversations().filter(Option::is_none).count(), 1);
+            assert!(chat.popped.shown(None));
+            chat.set_vr_nearby(&ctx, false);
+            assert!(!chat.popped.shown(None));
+        }
+    }
+
     #[test]
     fn alt_enter_alone_sends_ooc_before_the_channel_is_read() {
         let send_with = |keys: &super::shortcuts::ChatKeys, modifiers: egui::Modifiers| {

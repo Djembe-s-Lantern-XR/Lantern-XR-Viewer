@@ -3980,6 +3980,33 @@ fn a_close_outside_while_the_interface_is_hidden_saves_once() {
     assert!(!watch.closed(&ctx, panel, false));
 }
 
+#[test]
+fn vr_preferences_native_page_selects_wrist_and_exposes_opacity() {
+    use aurora_i18n::tr;
+    let mut f = Frames::new();
+    f.screen_size = egui::vec2(900., 1200.);
+    let selected = crate::app::vr_chat::seed_vr_preferences(f.ctx.clone());
+    let (mut s, mut st, mut r) = (Settings::default(), OptionsUi::default(), OptionsResult::default());
+    let mut page = |events| page_frame(&mut f, &mut s, &mut st, &mut r, Page::Vr, 0, events);
+    page(vec![]);
+    let mut text = page(vec![]);
+    let at = text.iter().find(|t| t.source == tr!("ui-vr-anchor-left")).unwrap().rect.center();
+    for events in click(at) {
+        text = page(events);
+    }
+    assert!(selected());
+    for label in [
+        tr!("ui-vr-wrist-opacity"),
+        tr!("ui-vr-reset-wrist"),
+        tr!("lx-pointers"),
+        tr!("lx-reports"),
+        tr!("ui-vr-flight"),
+        tr!("ui-vr-layout-controls"),
+    ] {
+        assert!(text.iter().any(|t| t.source == label), "{label}");
+    }
+}
+
 /// Click the row's list, whose value reads `shown`; the texts once it is open.
 fn open_list(frames: &mut Frames, s: &mut Settings, page: Page, tab: usize, shown: &str) -> Vec<crate::ui::widgets::elide_tests::Text> {
     let (mut st, mut r) = (OptionsUi::default(), OptionsResult::default());

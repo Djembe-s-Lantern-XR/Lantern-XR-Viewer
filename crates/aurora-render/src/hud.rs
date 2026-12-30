@@ -98,6 +98,40 @@ impl HudView {
         )
     }
 
+    /// The same physical plane drives both projection and picking. HUD
+    /// depth remains independent of world depth, as on the desktop.
+    pub fn xr_plane(self, [x, y, distance, width]: [f32; 4]) -> Mat4 {
+        Mat4::from_scale_rotation_translation(
+            Vec3::new(width * 0.5, width * 0.5 * self.height / self.width, 1.),
+            glam::Quat::IDENTITY,
+            Vec3::new(x, y, -distance),
+        )
+    }
+    pub fn visible_rect(self, [l, t, r, b]: [f32; 4]) -> Option<[f32; 4]> {
+        let rect = [l.max(0.), t.max(0.), r.min(self.width), b.min(self.height)];
+        (rect[0] < rect[2] && rect[1] < rect[3]).then_some(rect)
+    }
+
+    pub fn xr_clip(self, plane: [f32; 4], eye_from_head: Mat4) -> Mat4 {
+        self.xr_project(eye_from_head * self.xr_plane(plane))
+    }
+    pub fn xr_project(self, mut m: Mat4) -> Mat4 {
+        m.x_axis.z = m.x_axis.w * 0.5;
+        m.y_axis.z = m.y_axis.w * 0.5;
+        let depth = m.w_axis.w * 0.8;
+        m.z_axis = Vec4::Z * depth;
+        m.w_axis.z = (m.w_axis.w - depth) * 0.5;
+        m * self.matrix()
+    }
+    pub fn xr_pixel(self, plane: [f32; 4], (o, d): (Vec3, Vec3)) -> Option<((f32, f32), f32)> {
+        let t = (-plane[2] - o.z) / d.z;
+        if !t.is_finite() || t <= 0. || d.z >= 0. {
+            return None;
+        }
+        let p = self.xr_plane(plane).inverse().transform_point3(o + d * t);
+        (p.x.abs() <= 1. && p.y.abs() <= 1.).then_some((((1. + p.x) * 0.5 * self.width, (1. - p.y) * 0.5 * self.height), t))
+    }
+
     pub fn ray(self, x: f32, y: f32) -> (Vec3, Vec3) {
         let unit = self.unit();
         let center = self.pixel(Vec3::ZERO);
@@ -116,6 +150,13 @@ impl HudView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vr_hud_parked_pages_never_expand_visible_bounds() {
+        let view = HudView::new([1600, 900], 1., -1., 1.);
+        assert_eq!(view.visible_rect([-100., 10., -50., 90.]), None);
+        assert_eq!(view.visible_rect([1550., 880., 1700., 940.]), Some([1550., 880., 1600., 900.]));
+        assert_eq!(view.visible_rect([50., 910., 350., 990.]), None);
+    }
 
     #[test]
     fn screen_bounds_follow_the_projected_normal_screen_after_resize_and_zoom() {
@@ -186,4 +227,24 @@ mod tests {
         let odd = full.in_area([f32::NAN, 0.0, 10.0, 10.0]);
         assert_eq!(odd.area, [0.0, 0.0, 1600.0, 900.0]);
     }
+}
+
+#[test]
+fn vr_hud_projection_and_pick_follow_an_offset_controller() {
+    let view = HudView::new([1600, 900], 0.9, -1., 1.);
+    let plane = [0.1, -0.12, 1.35, 1.45];
+    let point = Vec3::new(0., -0.24, 0.18);
+    let uv = view.pixel(point);
+    let hit = view
+        .xr_plane(plane)
+        .transform_point3(view.matrix().transform_point3(point).with_z(0.));
+    let start = Vec3::new(0.25, -0.4, -0.2);
+    let ((x, y), _) = view.xr_pixel(plane, (start, (hit - start).normalize())).unwrap();
+    assert!((x - uv[0]).abs() < 0.001 && (y - uv[1]).abs() < 0.001);
+    for eye in [-0.032, 0.032] {
+        let proj = glam::camera::rh::proj::directx::perspective_infinite_reverse(1.4, 1., 0.05) * Mat4::from_translation(Vec3::X * eye);
+        let clip = view.xr_clip(plane, proj).project_point3(point);
+        assert!(clip.truncate().distance(proj.project_point3(hit).truncate()) < 1e-5);
+    }
+    assert!(view.xr_pixel(plane, (start, Vec3::Z)).is_none());
 }

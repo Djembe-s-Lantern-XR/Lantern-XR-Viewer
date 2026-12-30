@@ -282,12 +282,19 @@ pub fn show(
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {
                         if let Some(logo) = logo {
-                            ui.add(
-                                egui::Image::new(logo)
-                                    .fit_to_exact_size(Vec2::splat((if screen.height() < 800.0 { 32.0 } else { 64.0 }) * layout.scale)),
+                            crate::branding::login_logo(
+                                ui,
+                                p.ink,
+                                logo,
+                                (if screen.height() < 800.0 { 32.0 } else { 64.0 }) * layout.scale,
                             );
                         }
-                        ui.label(RichText::new("Aurora Viewer").size(28.0 * layout.text_scale).strong().color(p.ink));
+                        ui.label(
+                            RichText::new(crate::branding::EDITION)
+                                .size(28.0 * layout.text_scale)
+                                .strong()
+                                .color(p.ink),
+                        );
                         ui.label(
                             RichText::new(crate::ui::login::client_tagline())
                                 .size(13.0 * layout.text_scale)
@@ -2208,7 +2215,7 @@ mod tests {
             }
             let output = output.expect("synthetic frame");
             for label in [
-                "Discord",
+                aurora_i18n::tr!("common-help"),
                 "GitHub",
                 aurora_i18n::tr!("ui-login-website"),
                 aurora_i18n::tr!("ui-login-join-the-community"),

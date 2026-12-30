@@ -19,3 +19,30 @@ struct V { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> }
  if d>0. { let t=-b-sqrt(d); if t>0. && t<nearest { let n=normalize(ro+rd*t-vec3(0.,0.,-2.)); color=vec3(0.55,0.15,0.8)*(0.2+0.8*max(dot(n,normalize(vec3(-1.,2.,1.))),0.)); } }
  return vec4(color,1.);
 }
+
+@fragment
+fn panel(v: V) -> @location(0) vec4<f32> {
+    let uv = vec2(v.uv.x, 1.0 - v.uv.y);
+    let edge = min(uv, 1.0 - uv);
+    if edge.x < 0.012 || edge.y < 0.024 {
+        return vec4(0.96, 0.96, 0.96, 1.0);
+    }
+
+    // Three scales of vertical bars for checking clarity in the stream.
+    if uv.y > 0.54 {
+        let band = min(u32(uv.x * 3.0), 2u);
+        let stripe_count = array<f32, 3>(24.0, 96.0, 256.0)[band];
+        let stripe = f32(u32(uv.x * stripe_count) & 1u);
+        return vec4(vec3(mix(0.04, 0.95, stripe)), 1.0);
+    }
+
+    // An asymmetric top row makes orientation and channel swaps easy to see.
+    let colors = array<vec3<f32>, 3>(vec3(0.85, 0.06, 0.04), vec3(0.05, 0.7, 0.09), vec3(0.04, 0.17, 0.9));
+    let band = min(u32(uv.x * 3.0), 2u);
+    let center = vec2((f32(band) + 0.5) / 3.0, 0.28);
+    let delta = abs((uv - center) * vec2(2.0, 1.0));
+    if (delta.x < 0.10 && delta.y < 0.016) || (delta.y < 0.10 && delta.x < 0.016) {
+        return vec4(1.0);
+    }
+    return vec4(colors[band], 1.0);
+}

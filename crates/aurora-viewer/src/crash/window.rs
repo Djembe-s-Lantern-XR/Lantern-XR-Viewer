@@ -117,7 +117,7 @@ struct Sending {
 impl Sending {
     fn new(dir: &Path, record: &super::Record) -> Self {
         let mut github = super::github::Session::new(record.demo);
-        let mut mode = record.crash_reports;
+        let mut mode = if record.demo { record.crash_reports } else { CrashReports::Never };
         let mut preview = false;
         let mut sent = super::read_limited(&dir.join("sent.txt"), 32)
             .ok()
@@ -227,7 +227,7 @@ impl Recovery {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!("Aurora Viewer {}", self.record.version)).strong());
+                            ui.label(RichText::new(format!("Lantern XR Public Beta 4 {}", self.record.version)).strong());
                             ui.label(
                                 RichText::new(format!("· {} · {}", self.record.profile, self.record.language.to_uppercase()))
                                     .color(p.muted),
@@ -738,11 +738,15 @@ mod tests {
     fn a_report_already_sent_is_not_offered_again() {
         let dir = std::env::temp_dir().join(format!("aurora-crash-window-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let record: super::super::Record = serde_json::from_str(&format!(
+        let mut record: super::super::Record = serde_json::from_str(&format!(
             r##"{{"schema":1,"pid":1,"process_started":0,"started_unix":0,"version":"0.8.0","profile":"release","language":"en","font":"Inter","font_scale":1,"theme":{},"log_path":"x.log","demo":false,"crash_reports":"Always"}}"##,
             serde_json::to_string(&crate::theme::Theme::default()).unwrap()
         ))
         .unwrap();
+        let live = Sending::new(&dir, &record);
+        assert_eq!((live.sent, live.mode, live.preview), (None, CrashReports::Never, false));
+        // Explicit reporting is simulated only in the offline demo.
+        record.demo = true;
         let fresh = Sending::new(&dir, &record);
         assert_eq!((fresh.sent, fresh.preview), (None, true));
         std::fs::write(dir.join("sent.txt"), "812").unwrap();

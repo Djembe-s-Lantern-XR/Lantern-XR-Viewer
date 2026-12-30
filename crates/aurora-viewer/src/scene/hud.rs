@@ -31,6 +31,27 @@ pub(super) const TEXTURE_PIXELS: f32 = 2048.0;
 impl Scene {
     /// Screen bounds of the visible linkset, using its zoomed geometry.
     pub fn hud_rect(&self, world: &World, idx: usize, view: HudView) -> Option<[f32; 4]> {
+        self.hud_bounds(world, idx, view, false)
+    }
+    pub(crate) fn xr_visible_rect(&self, world: &World, idx: usize, view: HudView) -> Option<[f32; 4]> {
+        self.hud_bounds(world, idx, view, true)
+    }
+    pub(crate) fn hud_prim_rect(&self, world: &World, idx: usize, view: HudView) -> Option<[f32; 4]> {
+        let (center, size) = self.click_bounds(world, idx)?;
+        let (_, rot, _) = Self::object_transform(world, idx, Instant::now(), 0)?;
+        let mut part = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+        for corner in 0..8 {
+            let sign = Vec3::new(
+                if corner & 1 == 0 { -1. } else { 1. },
+                if corner & 2 == 0 { -1. } else { 1. },
+                if corner & 4 == 0 { -1. } else { 1. },
+            );
+            let [x, y] = view.pixel(center + rot * (size * sign * 0.5));
+            part = [part[0].min(x), part[1].min(y), part[2].max(x), part[3].max(y)];
+        }
+        Some(part)
+    }
+    fn hud_bounds(&self, world: &World, idx: usize, view: HudView, clip: bool) -> Option<[f32; 4]> {
         let root = world.hud_root(idx)?;
         let mut bounds = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
         for idx in crate::build::family(world, root) {
@@ -41,21 +62,15 @@ impl Scene {
             {
                 continue;
             }
-            let (center, size) = self.click_bounds(world, idx)?;
-            let (_, rot, _) = Self::object_transform(world, idx, Instant::now(), 0)?;
-            for corner in 0..8 {
-                let sign = Vec3::new(
-                    if corner & 1 == 0 { -1.0 } else { 1.0 },
-                    if corner & 2 == 0 { -1.0 } else { 1.0 },
-                    if corner & 4 == 0 { -1.0 } else { 1.0 },
-                );
-                let p = center + rot * (size * sign * 0.5);
-                let [x, y] = view.pixel(p);
-                bounds[0] = bounds[0].min(x);
-                bounds[1] = bounds[1].min(y);
-                bounds[2] = bounds[2].max(x);
-                bounds[3] = bounds[3].max(y);
+            let mut part = self.hud_prim_rect(world, idx, view)?;
+            if clip {
+                let Some(visible) = view.visible_rect(part) else { continue };
+                part = visible;
             }
+            bounds[0] = bounds[0].min(part[0]);
+            bounds[1] = bounds[1].min(part[1]);
+            bounds[2] = bounds[2].max(part[2]);
+            bounds[3] = bounds[3].max(part[3]);
         }
         bounds.iter().all(|v| v.is_finite()).then_some(bounds)
     }
@@ -288,6 +303,20 @@ impl Scene {
         self.hud_pick_impl(world, cursor, true, build_open, picking::FacePick::Surface)
     }
 
+    pub(crate) fn xr_hud_pick(&self, world: &World, cursor: (f32, f32), menu: bool, root: usize) -> Option<(usize, Vec3, (Vec3, Vec3))> {
+        self.hud_pick_root(
+            world,
+            cursor,
+            menu || self.debug_alpha.is_some(),
+            false,
+            if menu {
+                picking::FacePick::Surface
+            } else {
+                picking::FacePick::HudClick
+            },
+            Some(root),
+        )
+    }
     fn hud_pick_impl(
         &self,
         world: &World,
@@ -295,6 +324,17 @@ impl Scene {
         include_hidden: bool,
         include_ignored: bool,
         mode: picking::FacePick,
+    ) -> Option<(usize, Vec3, (Vec3, Vec3))> {
+        self.hud_pick_root(world, cursor, include_hidden, include_ignored, mode, None)
+    }
+    fn hud_pick_root(
+        &self,
+        world: &World,
+        cursor: (f32, f32),
+        include_hidden: bool,
+        include_ignored: bool,
+        mode: picking::FacePick,
+        root: Option<usize>,
     ) -> Option<(usize, Vec3, (Vec3, Vec3))> {
         let view = self.lists.hud_view?;
         let ray = view.ray(cursor.0, cursor.1);
@@ -315,6 +355,7 @@ impl Scene {
             if !g.hud
                 || g.owner_avatar != Some(own)
                 || world.concealed(idx)
+                || (root.is_some() && world.hud_root(idx) != root)
                 || world.hud_put_away(idx)
                 || (!include_hidden
                     && !matches!(

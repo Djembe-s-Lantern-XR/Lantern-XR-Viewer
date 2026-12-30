@@ -38,7 +38,7 @@ impl App {
     pub(super) fn running(&self) -> bool {
         run_state(
             self.always_run,
-            self.temp_run.is_some() || self.autopilot.as_ref().is_some_and(|a| a.run),
+            self.vr_run || self.temp_run.is_some() || self.autopilot.as_ref().is_some_and(|a| a.run),
             self.world.rlva.has("temprun"),
         )
     }
@@ -365,7 +365,8 @@ impl App {
         // pitch (the body rotation it receives, LLToolGun / gAgent.pitch); the
         // intent and its calibration only know level motion, so the lead steps
         // aside and the simulator's motion alone is drawn, as in the Legacy Viewer
-        let pitched_flight = self.world.agent.follows_camera_pitch(mouselook);
+        let pitched_flight =
+            self.world.agent.follows_camera_pitch(mouselook) || self.world.agent.vr_pitch(&self.input).is_some_and(|p| p.abs() > 1e-5);
         let on = wanted && (!self.demo || link.is_some()) && self.world.movement_complete && !self.world.teleporting && !pitched_flight;
         self.world.agent.set_predicting(on);
         let rtt = match &link {

@@ -20,7 +20,9 @@ param(
     # a build with the `dlss` feature (docs/DLSS.md): its setup script goes
     # next to the exe, where the viewer's Graphics page tells the user to
     # run it
-    [switch]$Dlss
+    [switch]$Dlss,
+    # Windows packaging can read the embedded version without starting a viewer.
+    [switch]$VersionFromResource
 )
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Out 'assets/emoji') -ErrorAction Stop | Out-Null
@@ -63,8 +65,13 @@ if ($Dlss) {
     Copy-Item -LiteralPath (Join-Path $Source "scripts/$setup") -Destination $Out -ErrorAction Stop
 }
 $taskExePath = (Resolve-Path -LiteralPath $Exe).Path
-$taskVersion = (& $taskExePath --version --language=en | Out-String).Trim() -replace '^Aurora Viewer ', ''
-if ($LASTEXITCODE -ne 0 -or $taskVersion -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.+-]+)?$') { throw 'Invalid package version.' }
+if ($VersionFromResource) {
+    $taskVersion = (Get-Item -LiteralPath $taskExePath -ErrorAction Stop).VersionInfo.ProductVersion
+} else {
+    $taskVersion = (& $taskExePath --version --language=en | Out-String).Trim() -replace '^(Aurora Viewer|Lantern XR Public Beta 4) ', ''
+    if ($LASTEXITCODE -ne 0) { throw 'Viewer version check failed.' }
+}
+if ($taskVersion -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.+-]+)?$') { throw 'Invalid package version.' }
 $taskJson = @{ schema = 1; version = $taskVersion } | ConvertTo-Json
 $taskMetadataPath = Join-Path (Resolve-Path -LiteralPath $Out -ErrorAction Stop).Path 'aurora-install.json'
 # Windows PowerShell 5.1 does not support Set-Content -Encoding utf8NoBOM.

@@ -56,3 +56,20 @@ Thumbs.db
 
 # Python's bytecode caches (scripts/*.py)
 __pycache__/
+
+# Keep private beta runs, capture reports, backups and build trees local.
+/beta-out/
+/vendor/
+/LANTERN-REVISION
+/aurora-update-test.json
+*.bundle
+*.dmp
+*.pfx
+*.p12
+*.key
+*.log
+**/xr-rehearsal-*
+**/login_accounts.json
+**/credential_removals.json
+**/*-xr-physical.json
+**/*-vr-workspace.json

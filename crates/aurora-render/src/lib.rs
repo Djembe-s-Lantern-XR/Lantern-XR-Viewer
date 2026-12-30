@@ -266,6 +266,15 @@ pub mod thumbnail;
 pub mod types;
 mod ui_blur;
 mod ui_frame;
+mod vr_chat;
+pub mod xr_metrics;
+#[cfg(windows)]
+pub mod xr_share;
+pub use vr_chat::{
+    PanelPlacement, VrChatRow, VrChatSnapshot, VrPanelFrame, VrPanelGeometry, VrPanelMailbox, VrWindowId, XR_ACTIVE, XR_NEAR_MM, XR_PACING,
+    XR_SESSION, XR_SYNC, profile_enabled as vr_chat_profile_enabled,
+};
+
 mod ui_glass;
 pub mod ui_kept;
 pub mod ui_moment;
@@ -275,6 +284,7 @@ mod ui_textures;
 mod ui_world;
 pub mod upload;
 mod vr_control;
+pub mod vr_portal;
 pub mod vram;
 pub mod vulkan_drivers;
 pub mod vulkan_layers;
@@ -288,10 +298,12 @@ mod water_optics;
 pub mod water_sea;
 pub mod water_shore;
 mod water_wake;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod xr_panel;
 pub use rt_shadows::LampQuality;
 pub use rt_shadows::ab_records_off;
 pub use thumbnail::{THUMBNAIL_MAX, Thumbnail};
-pub use vr_control::{HeadPose, VrState};
+pub use vr_control::{HeadPose, SpatialFrame, SpatialPose, VrFeature, VrHand, VrState};
 /// Whether a VR headset is ready now (`xr_device::headset_ready`), for the
 /// restart that brings VR when the headset came after startup; not probed
 /// on macOS yet (its Metal path is unvalidated).

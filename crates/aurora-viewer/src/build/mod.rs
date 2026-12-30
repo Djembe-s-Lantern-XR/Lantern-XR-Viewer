@@ -294,6 +294,8 @@ pub struct BuildSettings {
     pub scale_uniform: bool,
     /// ScaleStretchTextures.
     pub scale_stretch_textures: bool,
+    /// Enable Carry by gripping the selection or its central marker. Arrows and planes always constrain movement.
+    pub xr_center_carry: bool,
     /// Keep the camera attached to the focused object while editing it.
     pub follow_edit_object: bool,
     /// Aurora: the wheel steps a number field while the pointer is over it,
@@ -1163,6 +1165,7 @@ impl Default for BuildSettings {
             edit_linked: false,
             scale_uniform: false,
             scale_stretch_textures: true,
+            xr_center_carry: false,
             follow_edit_object: false,
             wheel_on_hover: false,
             shift_click: face_buttons::ModifierClick::Object,
@@ -4366,6 +4369,56 @@ impl BuildTool {
     }
 
     /// Manipulators, land brush and selection rectangle over the scene.
+    pub fn stereo_handles(
+        &self,
+        ctx: &egui::Context,
+        pal: &crate::theme::Palette,
+        world: &World,
+        s: &BuildSettings,
+        mods: Mods,
+        cam: geom::Cam,
+    ) -> Option<std::sync::Arc<aurora_render::vr_portal::Mesh>> {
+        if !self.open || self.tool != Tool::Edit || self.replacement_active() || self.ui.color_picker.pipette || self.hud_selected(world) {
+            return None;
+        }
+        let now = Instant::now();
+        let bounds = self.bounds(world, now)?;
+        let vertices = std::cell::RefCell::new(Vec::with_capacity(768));
+        let mut p = draw::Painter3d::new(
+            ctx.layer_painter(egui::LayerId::background()).with_clip_rect(egui::Rect::NOTHING),
+            &cam,
+            *pal,
+        );
+        p.stereo = Some(&vertices);
+        let corner = |k: usize| {
+            bounds.center + bounds.rotation * (bounds.half * Vec3::from_array([1, 2, 4].map(|b| if k & b == 0 { -1. } else { 1. })))
+        };
+        let mode = self.effective_mode(mods);
+        let allowed = mode == EditMode::Face
+            || self.selection.iter().all(|key| {
+                world
+                    .objects
+                    .index_of(key)
+                    .is_some_and(|idx| can_transform(world, idx, self.selection_linked, mode))
+            });
+        for k in 0..8 {
+            for bit in [1, 2, 4] {
+                if k & bit == 0 {
+                    p.line(corner(k), corner(k | bit), if allowed { pal.ink } else { pal.danger }, 1.3);
+                }
+            }
+        }
+        if mode != EditMode::Face {
+            self.manip.draw(&mut p, world, s, &self.selection, self.selection_linked, mode, now);
+        }
+        let vertices = vertices.into_inner();
+        Some(std::sync::Arc::new(aurora_render::vr_portal::Mesh {
+            count: vertices.len() / 3,
+            vertices,
+            epoch: 0,
+            revision: 0,
+        }))
+    }
     pub fn draw_overlay(&mut self, ctx: &egui::Context, pal: &crate::theme::Palette, world: &World, s: &BuildSettings, mods: Mods) {
         if !self.open || self.replacement_active() || self.ui.color_picker.pipette {
             return;

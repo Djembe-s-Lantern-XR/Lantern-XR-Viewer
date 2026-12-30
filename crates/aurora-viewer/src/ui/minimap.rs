@@ -1394,6 +1394,21 @@ impl MiniMap {
             return actions;
         }
         let id = egui::Id::unique("minimap");
+        if crate::outside::is_xr(ctx, id) {
+            super::widgets::Floater::new("minimap", aurora_i18n::tr!("common-mini-map"), egui::pos2(0., 0.), vec2(500., 500.)).show(
+                ctx,
+                p,
+                open,
+                |ui| {
+                    let size = ui.available_size().max(vec2(60., 60.));
+                    actions = self.draw(ui, p, world, tiles, cam, opts, size, true);
+                },
+            );
+            if actions.iter().any(|a| matches!(a, MiniMapAction::Close)) {
+                *open = false;
+            }
+            return actions;
+        }
         super::sound_cues::floater_shown(ctx, id);
         // floater_map.xml: no header nor border, DkGray background at
         // FSMiniMapOpacity (0.66); dragged anywhere, resized by its corner

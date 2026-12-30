@@ -40,6 +40,7 @@ use uuid::Uuid;
 const PRE_JUMP: Uuid = uuid::uuid!("7a4e87fe-de39-6fcb-6223-024b00893244");
 const LAND: Uuid = uuid::uuid!("7a17b059-12b2-41b1-570a-186368b6aa6f");
 const MEDIUM_LAND: Uuid = uuid::uuid!("f4f00d6e-b9fe-9292-f4cb-0ae06ea58d57");
+pub(crate) const STANDING_HEIGHT: f32 = 0.84;
 const STANDUP: Uuid = uuid::uuid!("3da1d753-028a-5446-24f3-9c9b856d9422");
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -69,6 +70,7 @@ pub struct MoveInput {
     /// Native joystick angular rates (radians/second), already filtered.
     pub joystick_yaw: f32,
     pub joystick_pitch: f32,
+    pub vr_flight_pitch: Option<f32>,
     pub joystick_mouselook_yaw: bool,
 }
 
@@ -678,15 +680,16 @@ impl AgentState {
     ) {
         // object center above the floor: half the default body height (SL
         // places the pelvis 0.13 m above it, see Scene::skeleton_of)
-        const STAND: f32 = 0.84;
+        const STAND: f32 = STANDING_HEIGHT;
         if self.seated {
             // the seat places the avatar (`follow_seat`), not the keys
             return;
         }
         let dt = dt.min(0.1);
-        let use_mouselook_pitch = self.follows_camera_pitch(mouselook);
+        let vr_pitch = self.vr_pitch(input);
+        let use_mouselook_pitch = vr_pitch.is_some() || self.follows_camera_pitch(mouselook);
         let fwd = if use_mouselook_pitch {
-            (self.body_rotation() * Quat::from_rotation_y(-self.pitch)) * Vec3::X
+            (self.body_rotation() * Quat::from_rotation_y(-vr_pitch.unwrap_or(self.pitch))) * Vec3::X
         } else {
             self.forward()
         };
@@ -955,12 +958,27 @@ impl AgentState {
         f
     }
 
+    pub(crate) fn reported_velocity(&self) -> Vec3 {
+        self.server_vel
+    }
+
+    // Use identical pitch for the offline integrator and both live AgentUpdate passes.
+    // Camera framing and head pose remain independent of the movement command.
+    pub(crate) fn vr_pitch(&self, input: &MoveInput) -> Option<f32> {
+        input
+            .vr_flight_pitch
+            .filter(|v| v.is_finite() && self.flying && !self.is_sitting() && input.forward && !input.back)
+            .map(|p| if input.up || input.down { 0. } else { clamp_pitch(p) })
+    }
+
     pub fn controls(&self, input: &MoveInput, cam: &crate::camera::Camera, far: f32) -> AgentControls {
         let at = cam.forward();
         let left = cam.view_up().cross(at).normalize_or(Vec3::Y);
         let cam_up = at.cross(left).normalize_or(Vec3::Z);
         // The Legacy Viewer sends the pitched frame rotation in mouselook; the drawn body stays yaw-only.
-        let body_rotation = if cam.mouselook() && !self.is_sitting() {
+        let body_rotation = if let Some(pitch) = self.vr_pitch(input) {
+            self.body_rotation() * Quat::from_rotation_y(-pitch)
+        } else if cam.mouselook() && !self.is_sitting() {
             Quat::from_rotation_z(self.yaw) * Quat::from_rotation_y(-self.pitch)
         } else {
             self.body_rotation()
@@ -1220,6 +1238,30 @@ mod tests {
         assert_ne!(flags & control::LEFT_POS, 0);
         assert_ne!(flags & control::UP_POS, 0);
         assert_ne!(flags & control::FLY, 0);
+    }
+
+    #[test]
+    fn vr_gaze_pitch_drives_local_forward_flight_only() {
+        for pitch in [-0.45, 0., 0.45] {
+            let input = MoveInput {
+                forward: true,
+                vr_flight_pitch: Some(pitch),
+                ..Default::default()
+            };
+            let mut flyer = AgentState {
+                flying: true,
+                server_pos: Vec3::Z * 10.,
+                ..Default::default()
+            };
+            flyer.simulate_locally(&input, false, Some(0.), 0.1, false);
+            assert!((flyer.server_pos.z - 10. - pitch.sin()).abs() < 0.001);
+            let mut walker = AgentState {
+                server_pos: Vec3::Z * STANDING_HEIGHT,
+                ..Default::default()
+            };
+            walker.simulate_locally(&input, true, Some(0.), 0.1, false);
+            assert_eq!(walker.server_pos.z, STANDING_HEIGHT);
+        }
     }
 
     #[test]

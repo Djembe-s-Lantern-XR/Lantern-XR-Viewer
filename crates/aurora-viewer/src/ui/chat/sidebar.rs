@@ -994,14 +994,22 @@ fn entry(
     let radius = ui.visuals().window_corner_radius;
     // the entry's face, opaque: the status dot is cut in it, and a
     // translucent cut let the picture and the crescent's disc through (#744)
-    let mut face = p.bar;
+    let beveled = ui.ctx().viewport_id() != egui::ViewportId::ROOT
+        && crate::ui::spatial_style::keycap(ui, p, rect.shrink(1.), e.current, over, resp.is_pointer_button_down_on());
+    let mut face = if !beveled {
+        p.bar
+    } else if e.current {
+        p.indigo
+    } else {
+        p.raised
+    };
     let mut wash = |color: Color32| {
         ui.painter().rect_filled(rect, radius, color);
         face = face.blend(color);
     };
-    if e.current {
+    if e.current && !beveled {
         wash(p.violet.gamma_multiply(0.22));
-    } else if over {
+    } else if over && !beveled {
         wash(p.raised.gamma_multiply(0.45));
     }
     let unread = e.unread > 0 && !e.current;

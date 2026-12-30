@@ -717,6 +717,8 @@ impl Default for ToastPrefs {
 
 #[derive(Default)]
 pub struct Notifications {
+    // Categorize the native Info cards at their source, independently of translations.
+    payments: std::collections::BTreeSet<u64>,
     pub list: Vec<Notification>,
     next: u64,
     /// Our legacy full name ("First Last"), for the answers that carry it.
@@ -750,6 +752,14 @@ pub struct Notifications {
 const MAX: usize = 100;
 
 impl Notifications {
+    pub(super) fn payment(&mut self, id: u64) {
+        self.payments.retain(|i| self.list.iter().any(|n| n.id == *i));
+        self.payments.insert(id);
+    }
+    pub fn is_payment(&self, id: u64) -> bool {
+        self.payments.contains(&id)
+    }
+
     /// Refresh an active notification's presentation, including the entry
     /// snapshot used if it departs before the next history tick.
     pub fn update_body(&mut self, id: u64, body: String) {

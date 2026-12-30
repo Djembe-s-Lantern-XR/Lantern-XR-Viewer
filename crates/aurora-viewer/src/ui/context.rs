@@ -330,6 +330,7 @@ pub struct Facts {
     /// (enable_pay_avatar, indra/newview/llviewermenu.cpp).
     pub pay_blocked: bool,
     pub hover_height: bool,
+
     pub worn_shape: Option<Uuid>,
     /// Appearance > Export my appearance XML…: our whole appearance can be
     /// written (`appearance_xml::ready`) and no outfit change or export runs,

@@ -308,6 +308,13 @@ pub const DESKTOP_ID: &str = "aurora-viewer";
 
 /// Window attributes with the [`DESKTOP_ID`] on Linux; elsewhere unchanged.
 pub fn with_desktop_id(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    #[cfg(windows)]
+    let attrs = {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        attrs
+            .with_window_icon(crate::branding::window_icon())
+            .with_taskbar_icon(crate::branding::taskbar_icon())
+    };
     #[cfg(target_os = "linux")]
     {
         // one field behind both traits: the Wayland app_id is `general`,

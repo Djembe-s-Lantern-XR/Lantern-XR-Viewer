@@ -311,11 +311,43 @@ impl App {
         }
     }
 
-    pub(super) fn portals_window(&mut self, ctx: &egui::Context, palette: &Palette) {
-        let actions = self.portal_ui.show(ctx, palette, &self.world);
+    pub(super) fn portals_window(&mut self, ctx: &egui::Context, palette: &Palette, favorites: &crate::ui::bars::favorites::View) {
+        let actions = self.portal_ui.show(
+            ctx,
+            palette,
+            &self.world,
+            self.vr_mode.and_then(|_| (!self.world.rlva.has("showloc")).then_some(favorites)),
+        );
+        if let Some(text) = self.vr_chat.portal_input(actions.paste, actions.keyboard) {
+            self.portal_ui.destination = text.trim().to_owned();
+        }
         if actions.close {
             self.portal_drop = None;
             self.world.portals.close();
+        }
+        if let Some(item) = actions.favorite {
+            self.portal_drop = None;
+            let yaw = self.world.agent.yaw;
+            let here = self.world.agent.position;
+            let mut center = here + Vec3::new(yaw.cos(), yaw.sin(), 0.) * 4.;
+            if self
+                .world
+                .main()
+                .is_none_or(|r| !crate::world::portals::fits_region(center, [r.heightmap.size_x, r.heightmap.size_y]))
+            {
+                self.portal_drop_notice("portal-invalid");
+                return;
+            }
+            center.z = self
+                .scene
+                .preview_floor(&self.world, center, here.z + 1.)
+                .unwrap_or(here.z - crate::world::portals::HEIGHT);
+            self.queue_landmark_portal(item, center);
+            if self.portal_drop.is_some() {
+                self.portal_ui.notice = Some(aurora_i18n::tr!("lx-resolving").into());
+                self.update_place_portal();
+            }
+            return;
         }
         if !actions.create {
             return;

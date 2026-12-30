@@ -4212,6 +4212,7 @@ struct SecondView {
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 struct XrWorld {
+    edit: crate::vr_portal::Overlay,
     backends: [Backend; 2],
     /// Both eyes have drawn a frame: until then the window draws them all,
     /// the eyes hold the start's probes, not those of the settings, and the
@@ -15765,6 +15766,7 @@ impl Backend {
                 let left = Backend::new(init.clone())?;
                 let right = Backend::new(init)?;
                 Ok(XrWorld {
+                    edit: Default::default(),
                     backends: [left, right],
                     drew: false,
                     mirror: crate::vr_mirror::Mirror::new(&self.device, &self.config, &self.present_modes),
@@ -15828,6 +15830,25 @@ impl Backend {
         let eyes = match frame {
             Ok(Some(eyes)) => eyes,
             Ok(None) => {
+                // A skipped XR frame still retires the app packet. Do not
+                // replace the black surface with a regular desktop draw.
+                if !packet.params.vr_mirror && self.vr.state().engaged() && packet.output.is_none() && !packet.surface.minimised {
+                    if self.present_gate.holds() {
+                        world.mirror.image_let_go();
+                    }
+                    self.present_gate.release();
+                    world.mirror.present(
+                        &self.device,
+                        &self.queue,
+                        &self.surface,
+                        None,
+                        (packet.surface.width, packet.surface.height),
+                        &mut self.egui,
+                        None,
+                        &self.lost,
+                    );
+                    packet.surface.minimised = true;
+                }
                 self.xr_world = Some(world);
                 return Err(Box::new(packet));
             }
@@ -15857,10 +15878,22 @@ impl Backend {
                 sampled: std::time::Instant::now(),
             });
         }
+        if focused {
+            let mut sample = eyes.spatial;
+            sample.origin = packet.params.vr_origin;
+            sample.revision = packet.params.vr_revision;
+            self.vr.push_spatial(sample);
+        }
         self.vr.set_focused(focused);
         self.vr.started();
-        // Keep the desktop egui texture atlas current, even though the headset has no UI.
-        let mirror_ui = packet.ui.take().map(|mut ui| {
+        // Keep the desktop egui texture atlas current independently of headset layers.
+        let packet_index = packet.index;
+        use crate::xr_metrics as metrics;
+        use std::sync::atomic::Ordering::Relaxed;
+        let measure = metrics::ENABLED.load(Relaxed).then(Instant::now);
+        let mirror = packet.params.vr_mirror;
+        let independent = self.second_view_packet(&mut packet);
+        let mirror_ui = packet.ui.take().and_then(|mut ui| {
             self.ui_textures.apply(
                 &mut self.egui,
                 &self.device,
@@ -15870,12 +15903,18 @@ impl Backend {
                 self.lost.get(),
             );
             ui.textures_delta.clear();
+            if !mirror {
+                return None;
+            }
             ui.retain_vr_hint();
             let mut ui = ui.tessellate();
             self.ui_textures.skip_missing(&self.egui, &mut ui.primitives);
-            ui
+            Some(ui)
         });
-        packet.lists.strip_viewer_overlays();
+        let vr_chat = std::mem::take(&mut packet.params.vr_chat);
+        let profile_xr_chat = crate::vr_chat::profile_enabled();
+        let xr_started = profile_xr_chat.then(std::time::Instant::now);
+        packet.lists.strip_overlays(packet.params.vr_hud.is_some(), true);
         let mut other_lists = DrawLists::default();
         other_lists.copy_from(&packet.lists);
         let mut other = FramePacket {
@@ -15929,6 +15968,14 @@ impl Backend {
         let apply = |p: &mut FramePacket, i: usize| {
             let eye = eyes.cameras[i];
             p.output = Some(sources[i].clone());
+            if let Some(huds) = p.params.vr_hud.as_mut() {
+                for layer in std::sync::Arc::make_mut(huds) {
+                    if layer.in_room {
+                        layer.anchor = eyes.spatial.head.inverse().compose(layer.anchor);
+                    }
+                }
+                p.params.vr_hud_clip = Some(eye.projection * eye.view * eyes.spatial.world_from_head);
+            }
             p.params.view = eye.view;
             p.params.proj = eye.projection;
             p.params.camera_pos = eye.position;
@@ -15958,14 +16005,23 @@ impl Backend {
         } else {
             (packet.surface.width, packet.surface.height)
         };
+        let edit = packet.params.vr_edit.take();
         apply(&mut packet, 0);
         apply(&mut other, 1);
         packet.hover = None;
         packet.picks.clear();
         packet.drawn.clear();
         let mirror_size = desktop_size;
+        let stereo_at = metrics::mark();
+        if stereo_at.is_some() {
+            metrics::WIDTH.store(world.session.width as u64, Relaxed);
+            metrics::HEIGHT.store(world.session.height as u64, Relaxed);
+            metrics::CASTERS.store(packet.lists.shadow_casters.len() as u64, Relaxed);
+            metrics::PARTICLES.store(packet.lists.particles.len() as u64, Relaxed);
+        }
         let mut first = world.backends[0].render_view(packet);
         let second = world.backends[1].render_view(other);
+        metrics::lap(&metrics::STEREO_US, stereo_at);
         world.drew = true;
         first.stats = with_eye_probes(first.stats, &world.backends);
         // (one eye without memory for the exact order: both come sorted, so
@@ -15981,11 +16037,13 @@ impl Backend {
             world.mirror.image_let_go();
         }
         self.present_gate.release();
+        let mirror_at = metrics::mark();
+        let mirror_start = profile_xr_chat.then(std::time::Instant::now);
         first.stats.presented = world.mirror.present(
             &self.device,
             &self.queue,
             &self.surface,
-            &sources[0],
+            mirror.then_some(&sources[0]),
             (mirror_size.0, mirror_size.1),
             &mut self.egui,
             // (no interface on a device lost during the eyes' frames; the
@@ -15997,7 +16055,53 @@ impl Backend {
         // its swapchain has, not the eye backend's, so that the viewer's frame
         // limiter and its frame rate target know whether the screen paces it
         first.stats.present_mode = Some(world.mirror.present_mode(self.config.present_mode));
-        if let Err(e) = world.session.end(grade) {
+        metrics::lap(&metrics::MIRROR_US, mirror_at);
+        if let Some(start) = mirror_start
+            && packet_index.is_multiple_of(120)
+        {
+            log::info!(
+                "XR mirror enabled={mirror} presented={} cpu_us={}",
+                first.stats.presented,
+                start.elapsed().as_micros()
+            );
+        }
+        // The mirror and photo cameras have already consumed the scene.
+        // Match the native always-on-top tool pass, projecting separately
+        // with the same predicted eye poses as the two rendered images.
+        if let Some(mesh) = edit
+            && !mesh.vertices.is_empty()
+            && !self.lost.get()
+        {
+            let matrices = [0, 1].map(|i| eyes.cameras[i].projection * eyes.cameras[i].view);
+            world.edit.draw(
+                &self.device,
+                &self.queue,
+                [&eyes.textures[0], &eyes.textures[1]],
+                matrices,
+                &mesh,
+                None,
+            );
+        }
+        let submitted = world.session.end(grade, &vr_chat);
+        if let Some(start) = measure
+            && submitted.is_ok()
+        {
+            metrics::FRAMES.fetch_add(1, Relaxed);
+            metrics::RENDER_GAPS.mark(metrics::now_us());
+            metrics::WORK_US.fetch_add(start.elapsed().as_micros() as u64, Relaxed);
+            #[cfg(windows)]
+            // SAFETY: current thread query takes no arguments.
+            metrics::THREAD.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Relaxed);
+            if let Some((left, right)) = first.stats.gpu_ms.zip(second.stats.gpu_ms) {
+                metrics::GPU_N.fetch_add(1, Relaxed);
+                metrics::GPU_US.fetch_add(((left + right) * 1000.) as u64, Relaxed);
+            }
+        }
+        self.render_second_view(independent);
+        if let Some(started) = xr_started {
+            crate::vr_chat::profile_frame(started.elapsed(), first.stats.gpu_ms.zip(second.stats.gpu_ms));
+        }
+        if let Err(e) = submitted {
             log::error!("XR world submission failed: {e}");
             self.adopt_eye_workers(&mut world);
             self.vr.finish(true);
@@ -18351,6 +18455,7 @@ impl Backend {
             pick_projection = (mode == crate::DrawnMode::Hover).then_some(clip);
             self.queue.write_buffer(&self.refl_buffers[6], 0, bytemuck::bytes_of(&u));
         }
+        let mut xr_transforms = Vec::new();
         if let Some(view) = lists.hud_view {
             let mut hud = main;
             // (its group binds no soft shadow mask)
@@ -18370,7 +18475,21 @@ impl Backend {
                 1.0 / self.config.width as f32,
                 1.0 / self.config.height as f32,
             ];
-            self.queue.write_buffer(&self.refl_buffers[5], 0, bytemuck::bytes_of(&hud));
+            if let (Some(layers), Some(eye)) = (&f.vr_hud, f.vr_hud_clip) {
+                // This pass has no world-space reconstruction. Supply the
+                // original desktop HUD matrix for clipping before magnification.
+                hud.inv_view_proj = view.matrix().to_cols_array_2d();
+                hud.eye[3] = 1.;
+                for layer in layers.iter() {
+                    let a = layer.anchor;
+                    let m = eye * glam::Mat4::from_rotation_translation(a.rotation, a.position) * layer.local;
+                    hud.view_proj = view.xr_project(m).to_cols_array_2d();
+                    hud.eye_view_proj = hud.view_proj;
+                    xr_transforms.push(hud);
+                }
+            } else {
+                self.queue.write_buffer(&self.refl_buffers[5], 0, bytemuck::bytes_of(&hud));
+            }
             if self
                 .hud_depth
                 .as_ref()
@@ -19100,8 +19219,16 @@ impl Backend {
                 .prepare(&self.device, &self.queue, scene.face_count, scene.object_count, index_limit, frame);
         }
         let cpu = &mut self.indirect_cpu;
-        let hud_opaque_range = push(cpu, &lists.hud_opaque);
-        let hud_blend_range = push(cpu, &lists.hud_blend);
+        let mut hud_batches = Vec::new();
+        if !xr_transforms.is_empty()
+            && let Some(layers) = &f.vr_hud
+        {
+            for layer in layers.iter() {
+                hud_batches.push((push(cpu, &layer.opaque), push(cpu, &layer.blend)));
+            }
+        } else {
+            hud_batches.push((push(cpu, &lists.hud_opaque), push(cpu, &lists.hud_blend)));
+        }
         let hud_debug_red_range = push(cpu, &lists.hud_debug_red);
         let hud_debug_blue_range = push(cpu, &lists.hud_debug_blue);
         let hud_select_faces_range = push(cpu, &lists.hud_select_faces);
@@ -24651,48 +24778,65 @@ impl Backend {
         // HUDs retain their original texture colors and never inherit world
         // depth, fog, shadows, exposure or post effects (render_hud_attachments).
         if draw_huds && let Some((_, _, depth)) = &self.hud_depth {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("HUD attachments"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &surface_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: match (&self.timer, timer_slot) {
-                    (Some(t), Some(_)) if !draws_hud_selection && !draws_hud_outlines => Some(wgpu::RenderPassTimestampWrites {
-                        query_set: &t.query_set,
-                        beginning_of_pass_write_index: None,
-                        end_of_pass_write_index: Some(1),
-                    }),
-                    _ => None,
-                },
-                occlusion_query_set: None,
-                multiview_mask: None,
+            let uniforms = (!xr_transforms.is_empty()).then(|| {
+                use wgpu::util::DeviceExt;
+                self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("XR HUD views"),
+                    contents: bytemuck::cast_slice(&xr_transforms),
+                    usage: wgpu::BufferUsages::COPY_SRC,
+                })
             });
-            bind_mesh(&mut pass, &self.groups.refl[5]);
-            draw(&mut pass, &self.pipelines.hud_opaque, hud_opaque_range);
-            draw(&mut pass, &self.pipelines.hud_blend, hud_blend_range);
-            draw(&mut pass, &self.pipelines.hud_debug_red, hud_debug_red_range);
-            draw(&mut pass, &self.pipelines.hud_debug_blue, hud_debug_blue_range);
-            draw_selection_wire(
-                &mut pass,
-                &self.pipelines.hud_select_wire,
-                hud_wire_child,
-                hud_wire_root,
-                [self.config.width, self.config.height],
-            );
+            let count = hud_batches.len();
+            for (index, (hud_opaque_range, hud_blend_range)) in hud_batches.into_iter().enumerate() {
+                if let Some(source) = &uniforms {
+                    let stride = std::mem::size_of_val(&xr_transforms[0]) as u64;
+                    encoder.copy_buffer_to_buffer(source, index as u64 * stride, &self.refl_buffers[5], 0, stride);
+                }
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("HUD attachments"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &surface_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: match (&self.timer, timer_slot) {
+                        (Some(t), Some(_)) if index + 1 == count && !draws_hud_selection && !draws_hud_outlines => {
+                            Some(wgpu::RenderPassTimestampWrites {
+                                query_set: &t.query_set,
+                                beginning_of_pass_write_index: None,
+                                end_of_pass_write_index: Some(1),
+                            })
+                        }
+                        _ => None,
+                    },
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                bind_mesh(&mut pass, &self.groups.refl[5]);
+                draw(&mut pass, &self.pipelines.hud_opaque, hud_opaque_range);
+                draw(&mut pass, &self.pipelines.hud_blend, hud_blend_range);
+                draw(&mut pass, &self.pipelines.hud_debug_red, hud_debug_red_range);
+                draw(&mut pass, &self.pipelines.hud_debug_blue, hud_debug_blue_range);
+                draw_selection_wire(
+                    &mut pass,
+                    &self.pipelines.hud_select_wire,
+                    hud_wire_child,
+                    hud_wire_root,
+                    [self.config.width, self.config.height],
+                );
+            }
         }
         // the HUD faces' pattern, whatever "Show highlight" says (as the world's
         // in the scene pass); only when

@@ -580,7 +580,54 @@ const FILLED: &[(&str, &[u8])] = svg_list!(
 );
 
 /// Brand SVGs (white wolf silhouette of assets/branding/), drawn untinted or tinted.
-const BRAND_SVGS: &[(&str, &[u8])] = &[("wolf", include_bytes!("../../../../assets/branding/aurora-logo-white.svg"))];
+const LANTERN: &[(&str, &[u8])] = &[
+    (
+        "lx-physical-workspace",
+        include_bytes!("../../../../assets/lantern-xr/svg/physical-workspace.svg"),
+    ),
+    (
+        "lx-draw-portal",
+        include_bytes!("../../../../assets/lantern-xr/svg/draw-portal.svg"),
+    ),
+    (
+        "lx-passthrough",
+        include_bytes!("../../../../assets/lantern-xr/svg/passthrough.svg"),
+    ),
+    ("lx-teleport", include_bytes!("../../../../assets/lantern-xr/svg/teleport.svg")),
+    ("lx-calibrate", include_bytes!("../../../../assets/lantern-xr/svg/calibrate.svg")),
+    ("lx-realign", include_bytes!("../../../../assets/lantern-xr/svg/realign.svg")),
+    (
+        "lx-edit-points",
+        include_bytes!("../../../../assets/lantern-xr/svg/edit-points.svg"),
+    ),
+    ("lx-add-point", include_bytes!("../../../../assets/lantern-xr/svg/add-point.svg")),
+    ("lx-proximity", include_bytes!("../../../../assets/lantern-xr/svg/proximity.svg")),
+    ("lx-controller", include_bytes!("../../../../assets/lantern-xr/svg/controller.svg")),
+    (
+        "lx-laser-depth",
+        include_bytes!("../../../../assets/lantern-xr/svg/laser-depth.svg"),
+    ),
+    ("lx-body-lock", include_bytes!("../../../../assets/lantern-xr/svg/body-lock.svg")),
+    ("lx-pin", include_bytes!("../../../../assets/lantern-xr/svg/pin.svg")),
+    ("lx-settings", include_bytes!("../../../../assets/lantern-xr/svg/settings.svg")),
+    ("lx-keyboard", include_bytes!("../../../../assets/lantern-xr/svg/keyboard.svg")),
+    ("lx-close", include_bytes!("../../../../assets/lantern-xr/svg/close.svg")),
+    ("lx-recover", include_bytes!("../../../../assets/lantern-xr/svg/recover.svg")),
+    ("lx-toolbar", include_bytes!("../../../../assets/lantern-xr/svg/toolbar.svg")),
+    ("lx-favorites", include_bytes!("../../../../assets/lantern-xr/svg/favorites.svg")),
+    (
+        "lx-notifications",
+        include_bytes!("../../../../assets/lantern-xr/svg/notifications.svg"),
+    ),
+    (
+        "lx-desktop-apps",
+        include_bytes!("../../../../assets/lantern-xr/svg/desktop-apps.svg"),
+    ),
+    ("lx-desk-bind", include_bytes!("../../../../assets/lantern-xr/svg/desk-bind.svg")),
+    ("lx-lock", include_bytes!("../../../../assets/lantern-xr/svg/lock.svg")),
+    ("lx-more", include_bytes!("../../../../assets/lantern-xr/svg/more.svg")),
+];
+const BRAND_SVGS: &[(&str, &[u8])] = &[("wolf", include_bytes!("../../../../assets/tabler-icons/filled/menu-2.svg"))];
 
 /// Raster images kept as PNG (brand logo).
 const PNGS: &[(&str, &[u8])] = &[("phoenix_18", include_bytes!("../../assets/icons/phoenix_18.png"))];
@@ -865,6 +912,7 @@ pub(crate) fn embedded(name: &str) -> bool {
         .iter()
         .chain(FILLED)
         .chain(INVENTORY_LINKS)
+        .chain(LANTERN)
         .chain(BRAND_SVGS)
         .chain(PNGS)
         .any(|(n, _)| *n == name)
@@ -876,7 +924,12 @@ pub(crate) fn embedded(name: &str) -> bool {
 /// `lock-filled`): for what draws one outside the interface, as the label
 /// of the ban walls does.
 pub(crate) fn svg(name: &str) -> Option<&'static [u8]> {
-    OUTLINE.iter().chain(FILLED).find(|(n, _)| *n == name).map(|(_, svg)| *svg)
+    OUTLINE
+        .iter()
+        .chain(FILLED)
+        .chain(LANTERN)
+        .find(|(n, _)| *n == name)
+        .map(|(_, svg)| *svg)
 }
 
 /// The embedded icon an alias stands for: the Legacy Viewer's names of `ALIASES`,
@@ -1034,7 +1087,7 @@ impl Icons {
         let mut map: HashMap<String, egui::TextureHandle> = HashMap::new();
         let opts = egui::TextureOptions::LINEAR;
         let mut sources: HashMap<String, Source> = HashMap::new();
-        for (name, bytes) in OUTLINE.iter().chain(FILLED) {
+        for (name, bytes) in OUTLINE.iter().chain(FILLED).chain(LANTERN) {
             sources.insert((*name).to_owned(), Source::Svg(Cow::Borrowed(*bytes)));
             match rasterize_svg(bytes, RASTER_PX) {
                 Some(ci) => {
@@ -1148,6 +1201,19 @@ impl Icons {
         }
     }
 
+    /// The XR toolbar has its own egui texture namespace. Load only the
+    /// catalogue aliases it uses, leaving the desktop icon map alone.
+    pub(crate) fn prepare_toolbar_icon(&mut self, ctx: &egui::Context, name: &str) {
+        if self.map.contains_key(name) {
+            return;
+        }
+        let source = alias_target(name).unwrap_or(name);
+        if let Some(image) = raster(source, 144).or_else(|| raster("dots", 144)) {
+            self.map
+                .insert(name.to_owned(), ctx.load_texture(name, image, egui::TextureOptions::LINEAR));
+        }
+    }
+
     pub fn get(&self, name: &str) -> Option<&egui::TextureHandle> {
         self.map.get(name)
     }
@@ -1193,7 +1259,7 @@ mod tests {
 
     #[test]
     fn every_embedded_svg_rasterizes() {
-        for (name, bytes) in OUTLINE.iter().chain(FILLED) {
+        for (name, bytes) in OUTLINE.iter().chain(FILLED).chain(LANTERN) {
             let ci = rasterize_svg(bytes, 32).unwrap_or_else(|| panic!("{name} failed"));
             assert!(ci.pixels.iter().any(|p| p.a() > 0), "{name} is empty");
         }

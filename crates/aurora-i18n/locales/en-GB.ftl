@@ -102,6 +102,8 @@ inventory-synced = Synchronised
 
 toolbar-command-wearable-favorites = Favourite wearables
 
+ui-xr-customize = Customise Toolbar
+ui-xr-favorites-nav = Favourites
 inventory-tab-favorites = Favourites
 
 ao-invalid-note = This notecard contains no recognised animations. Put it in the same folder as the animations it names.
@@ -951,6 +953,12 @@ import-try-look-full-tip = The file's whole materials: normal, metal and roughne
 
 import-try-look-upload-tip = What the mesh upload keeps: its faces' colours, and their textures with Include textures.
 
+lx-config = In Virtual Desktop → Streaming enable VR Passthrough → Environment. Start with RGB 0, 0, 180, similarity and smoothness 12%, opacity 100%. Enable controller tracking, forwarding and Center to play space (Stage tracking).
+lx-spill = Use matching RGB values. Move this panel aside to inspect the centre patch. Similar scene colours can also disappear. Disable Environment in Virtual Desktop to stop all keying.
+lx-empty = No available Favourites
+lx-favorites = Favourites
+lx-state-min = Minimised
+
 ui-options-camera-ots-height-tip = How far above your avatar's centre the camera sits when you look straight ahead. It turns with your aim.
 ui-options-prompts-gifts-hint = Gifts from other residents appear in the centre of the screen instead of as a toast.
 ui-options-prompts-colors = Match item colours
@@ -960,3 +968,4 @@ ui-options-prompts-requests-hint = Requests to join you appear in the centre of 
 ui-options-prompts-friends-hint = Friend requests from anyone appear in the centre of the screen instead of as a toast.
 
 object-export-materials-gltf-only = Only the glTF format saves PBR materials; the others keep each face's texture, or its colour when the texture is not saved.
+xr-cap-mini = Window minimised

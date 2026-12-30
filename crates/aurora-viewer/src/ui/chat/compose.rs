@@ -288,19 +288,14 @@ pub(super) fn show(
                                 }
                             },
                         );
-                        let field = output.response.response;
-                        // the hint of the keys hides the last line while typing (#3211)
-                        if !draft.is_empty() && field.has_focus() {
-                            field
-                        } else {
-                            field.on_hover_ui(|ui| {
-                                ui.label(super::shortcuts::tip(&super::shortcuts::get(ui.ctx()), local, false));
-                            })
-                        }
+                        output.response.response
                     })
                     .inner
                 });
             let resp = field.inner;
+            if crate::ui::spatial_style::current(ui.ctx()).is_some_and(|f| f.hints) && resp.has_focus() {
+                ui.small(aurora_i18n::tr!("ui-chat-key-send"));
+            }
             // ---- or under it, with the Legacy chat style
             if !st.recent_emojis.above {
                 st.recent_emojis.strip(ui, p, emoji, width - 28.0, conv_input, &mut draft);
@@ -351,6 +346,16 @@ pub(super) fn show(
                 super::cursor_to_end(ui.ctx(), conv_input, &draft);
             }
             // clicked into, or given the keyboard: the field last used
+            if resp.gained_focus() || resp.changed() {
+                crate::app::vr_chat::click::trace(|| {
+                    format!(
+                        "conversation viewport={:?} editor={} changed={}",
+                        ui.ctx().viewport_id(),
+                        resp.has_focus(),
+                        resp.changed()
+                    )
+                });
+            }
             if resp.gained_focus() {
                 st.used_conversation(st.selected);
             }
@@ -373,8 +378,7 @@ pub(super) fn show(
                     st.input_history.entry(st.selected).or_default().record(conv_input, &draft);
                     match st.selected {
                         None => {
-                            let chat_type = send.chat_type(st.volume.chat_type());
-                            actions.push(ConvAction::Local(super::channel::resolve(&text, st.selector_channel(), chat_type)));
+                            actions.push(local_action(&text, send, st.selector_channel(), st.volume.chat_type()));
                         }
                         Some(to) => actions.push(ConvAction::Im { to, text }),
                     }
@@ -406,6 +410,66 @@ pub(super) fn show(
             }
         });
     });
+}
+
+fn local_action(text: &str, send: SendKey, channel: Option<i32>, volume: ChatType) -> ConvAction {
+    ConvAction::Local(super::channel::resolve(text, channel, send.chat_type(volume)))
+}
+
+/// A compact Nearby Chat composer for a surface with its own egui context.
+/// It shares the conversation composer's send keys, channel parsing and action.
+pub(crate) fn panel(ui: &mut egui::Ui, draft: &mut String, scale: f32, active: bool) -> Option<ConvAction> {
+    panel_text(ui, draft, scale, active, |text, send| {
+        let text = if send == SendKey::Ooc { ooc(text) } else { text.to_owned() };
+        local_action(&text, send, None, ChatType::Normal)
+    })
+}
+
+pub(crate) fn offline_im_panel(ui: &mut egui::Ui, draft: &mut String, scale: f32, active: bool) -> Option<String> {
+    panel_text(ui, draft, scale, active, |text, _| text.to_owned())
+}
+
+fn panel_text<T>(ui: &mut egui::Ui, draft: &mut String, scale: f32, active: bool, action: impl FnOnce(&str, SendKey) -> T) -> Option<T> {
+    let mut outgoing = None;
+    ui.add_enabled_ui(active, |ui| {
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 84.0 * scale).max(32.0);
+            let field = egui::Id::unique("vr-nearby-draft");
+            super::input::prepare(ui, field, true);
+            let edit = super::input::show_with(
+                ui,
+                None,
+                field,
+                draft,
+                width,
+                24.0 * scale,
+                super::input::Limits {
+                    rows: 2.0,
+                    height: 60.0 * scale,
+                    beside: 0.0,
+                },
+                |edit| edit.font(egui::FontId::proportional(18.0 * scale)).return_key(None),
+            );
+            let clicked = ui.button(aurora_i18n::tr!("ui-chat-send")).clicked();
+            let send = if clicked {
+                Some(SendKey::Normal)
+            } else if edit.response.has_focus() || edit.response.lost_focus() {
+                let keys = super::shortcuts::get(ui.ctx());
+                ui.input(|input| send_enter(input, &keys))
+            } else {
+                None
+            };
+            if let Some(send) = send {
+                let text = draft.trim();
+                if !text.is_empty() {
+                    outgoing = Some(action(text, send));
+                    draft.clear();
+                }
+                edit.response.request_focus();
+            }
+        });
+    });
+    outgoing
 }
 
 /// Enter in a conversation's field gives the keyboard back to the world.

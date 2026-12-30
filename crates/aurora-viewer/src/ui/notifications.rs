@@ -450,7 +450,7 @@ pub(super) fn person_card(
 /// of its panel). A group notice shows its group's insignia instead of the
 /// kind (LLToastGroupNotifyPanel's group_icon), from `images` once loaded
 /// (asked for in `wanted`), and its attachment to save.
-pub(super) fn card(
+pub(crate) fn card(
     ui: &mut egui::Ui,
     p: &Palette,
     icons: &Icons,
@@ -551,16 +551,32 @@ pub(super) fn card(
                 // beside a wrapped title, the time and the close button stay on its first line
                 let align = if wrap_title { egui::Align::Min } else { egui::Align::Center };
                 ui.with_layout(egui::Layout::right_to_left(align), |ui| {
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
-                    if resp.hovered() {
+                    let spatial = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<bool>(egui::Id::unique("xr-notifications")))
+                        .unwrap_or(false);
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(if spatial { 34. } else { 16. }), egui::Sense::click());
+                    if spatial {
+                        ui.painter().rect_filled(
+                            r,
+                            ui.visuals().widgets.inactive.corner_radius,
+                            if resp.hovered() { p.danger } else { p.danger_dim },
+                        );
+                    } else if resp.hovered() {
                         ui.painter().rect_filled(r, ui.visuals().window_corner_radius, p.raised);
                     }
                     if let Some(t) = icons.get("x") {
                         ui.painter().image(
                             t.id(),
-                            egui::Rect::from_center_size(r.center(), Vec2::splat(11.0)),
+                            egui::Rect::from_center_size(r.center(), Vec2::splat(if spatial { 22. } else { 11. })),
                             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            if resp.hovered() { p.ink } else { p.muted },
+                            if spatial {
+                                p.on_accent
+                            } else if resp.hovered() {
+                                p.ink
+                            } else {
+                                p.muted
+                            },
                         );
                     }
                     let tip = if script {

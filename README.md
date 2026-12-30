@@ -1,44 +1,44 @@
-<div align="center">
+![Lantern XR](docs/branding/README-Banner.png)
 
-<a href="https://auroraviewer.com"><img src="docs/readme/hero.webp" alt="Aurora Viewer. Rediscover Second Life." width="838"></a>
+# Lantern XR 10.8 · Public Beta 4
 
-<a href="https://github.com/Aurora-Viewer/Aurora-Viewer/releases/latest"><img src="https://img.shields.io/github/v/release/Aurora-Viewer/Aurora-Viewer?label=Stable&amp;labelColor=1B1E26&amp;color=8B5CF6&amp;style=flat-square" alt="Latest stable version" height="20"></a>
-<a href="https://github.com/Aurora-Viewer/Aurora-Viewer/releases"><img src="https://img.shields.io/github/v/release/Aurora-Viewer/Aurora-Viewer?include_prereleases&amp;filter=*-beta*&amp;label=Beta&amp;labelColor=1B1E26&amp;color=5EEAD4&amp;style=flat-square" alt="Latest beta version" height="20"></a>
-<a href="LICENSE"><img src="https://img.shields.io/github/license/Aurora-Viewer/Aurora-Viewer?label=License&amp;labelColor=1B1E26&amp;color=4F46E5&amp;style=flat-square" alt="License: GPLv3" height="20"></a>
-<a href="https://github.com/Aurora-Viewer/Aurora-Viewer/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Aurora-Viewer/Aurora-Viewer/ci.yml?branch=main&amp;label=CI&amp;labelColor=1B1E26&amp;style=flat-square" alt="CI of the main branch" height="20"></a>
-<a href="https://auroraviewer.com/download/"><img src="docs/readme/badge-platforms.svg" alt="Windows, Linux and macOS (experimental)" title="Windows 10 / 11, Linux (x86-64), macOS on Apple Silicon (experimental)" height="20"></a>
+**An independent Windows x64 viewer based on Aurora Viewer.** Use the desktop as usual or bring native conversations, inventory and other windows into OpenXR. A physical keyboard and mouse remain useful in VR.
 
-<a href="https://auroraviewer.com/download/"><img src="docs/readme/button-download.svg" alt="Download" height="40"></a>&nbsp;
-<a href="https://github.com/Aurora-Viewer/Aurora-Viewer/wiki/DLSS#the-dlss-compilerupdater"><img src="docs/readme/button-download-dlss.svg" alt="Download (DLSS)" title="NVIDIA DLSS: a script builds your own viewer, on Windows or Linux" height="40"></a>&nbsp;
-<a href="https://auroraviewer.com"><img src="docs/readme/button-website.svg" alt="Website" height="40"></a>&nbsp;
-<a href="https://github.com/Aurora-Viewer/Aurora-Viewer/wiki"><img src="docs/readme/button-wiki.svg" alt="Wiki" height="40"></a>&nbsp;
-<a href="https://discord.gg/TK4nbMGmKt"><img src="docs/readme/button-discord.svg" alt="Discord" height="40"></a>
+This software is not provided or supported by Linden Lab, the makers of Second Life.
 
-**A free, open-source viewer for Second Life, written in Rust.**<br>
-Smooth in busy places, modern to look at, and it works the way you already know.
+Lantern XR is an experimental project for testing changes we hope to contribute to Aurora. Aurora has not approved or endorsed this build. We claim no listing in the Second Life Viewer Directory. Read [how we handle data](Privacy-Policy.md), [known issues](Known-Issues.md), [changes](Release-Notes.md) and [licensing](Licensing.md) before installing. Use one viewer at a time.
 
-<a href="https://auroraviewer.com/features/#photo"><img src="docs/readme/card-photo.webp" alt="A camera in your hands: autofocus on faces, real depth of field, live filters." width="414"></a>
-<a href="https://auroraviewer.com/news/2026-12-18-aurora-0-9-15/"><img src="docs/readme/card-world.webp" alt="A living world: northern lights, deep snow, a sea that follows the wind." width="414"></a><br>
-<a href="https://auroraviewer.com/features/#yours"><img src="docs/readme/card-interface.webp" alt="An interface made for today. Prefer the one you know? One click brings it back." width="414"></a>
-<a href="https://auroraviewer.com/features/#create"><img src="docs/readme/card-create.webp" alt="Create before you upload: your Blender or Maya mesh, live, with nothing uploaded." width="414"></a>
+## Start here
 
-<br>
+| Your goal | What to open |
+|---|---|
+| Download the viewer | [Beta 4 release and download disclosures](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4). Draft assets become available only after publication. |
+| Install or remove it | [Step-by-step Windows instructions](Installation-and-Removal.md) |
+| Try a headset | [Quest 3 and Virtual Desktop](Guide/headset.md) · [Controller reference](Guide/controls.md) |
+| Find a feature | [All 52 instructions](Guide/README.md) · For instant search, open **START HERE.html** in the extracted folder. |
+| Test or report a problem | [Test card](Tester-Checklist.md) · [Safe diagnostics](Diagnostics.md) · [Security](SECURITY.md) |
+| Evaluate the code | [Build from source](beta/README.md) · [Integration record](docs/lantern/INTEGRATION.md) · [Architecture](ARCHITECTURE.md) |
+| Watch the viewer | [Demonstration video slots](docs/lantern/Demos.md) |
 
-<p>
-  <a href="https://auroraviewer.com/features/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/link-features-dark.svg"><img src="docs/readme/link-features-light.svg" alt="All the features: everything Aurora does" width="274"></picture></a>
-  <a href="https://auroraviewer.com/news/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/link-news-dark.svg"><img src="docs/readme/link-news-light.svg" alt="What's new: latest release and news" width="274"></picture></a>
-  <a href="https://github.com/Aurora-Viewer/Aurora-Viewer/wiki/Build-from-source"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/link-build-dark.svg"><img src="docs/readme/link-build-light.svg" alt="Build it yourself: Rust, on any system" width="274"></picture></a><br>
-  <a href="https://github.com/Aurora-Viewer/Aurora-Viewer/issues/new/choose"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/link-bug-dark.svg"><img src="docs/readme/link-bug-light.svg" alt="Report a bug: tell us what went wrong" width="274"></picture></a>
-  <a href="https://feedback.aurora-viewer.org"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/link-idea-dark.svg"><img src="docs/readme/link-idea-light.svg" alt="Suggest an idea, and vote for others" width="274"></picture></a>
-  <a href="https://github.com/Aurora-Viewer/Aurora-Viewer/wiki/Contributing"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/link-contribute-dark.svg"><img src="docs/readme/link-contribute-light.svg" alt="Contribute: code, translate, test" width="274"></picture></a>
-</p>
+1. Under **Assets**, save **Lantern-XR-Windows-x64.zip** and **SHA256SUMS.txt**. Compare the SHA-256 value as described in the installation instructions. GitHub's green Code button downloads source.
+2. Choose **Extract All** and use a fresh folder. Keep the entire folder together. Close any other viewer. This unsigned package should never require disabling Windows protections.
+3. For a monitor, double-click **Start on Desktop.cmd**. For VR, first connect your headset and OpenXR runtime, then double-click **Start in VR.cmd**. Check for **Lantern XR Public Beta 4** in About.
+4. In VR, hold **Y** or use **Shift+F8** for recovery. **Escape** exits VR. Back up your settings before upgrades. Personal, Closed Beta and official Aurora profiles are separate.
 
-<br>
+## What to expect
 
-**Free software, under the [GPLv3](LICENSE).** A new codebase, not a fork: the parts ported from the Second Life viewer, Firestorm and Alchemy are credited file by file in [NOTICE.md](NOTICE.md).
+Earlier Personal builds have been used with Quest 3 and Virtual Desktop VDXR on Windows and NVIDIA Vulkan. Those sessions do not certify this exact build, other hardware, a particular frame rate or another runtime. Use the [hardware notes and limitations](Known-Issues.md).
 
-[Attributions](https://auroraviewer.com/attributions/) · [Privacy](https://auroraviewer.com/privacy/) · [Security](SECURITY.md) · [Code signing policy](https://auroraviewer.com/code-signing/) · [AI use policy](https://auroraviewer.com/ai-policy/) · [Name and logo](TRADEMARKS.md)
+![Preview of the wrist toolbar](docs/branding/Wrist-example.png)
 
-<sub>Early development (0.x). This software is not provided or supported by Linden Lab, the makers of Second Life.<br>Second Life® is a trademark of Linden Research, Inc. © 2026 the Aurora Viewer contributors.</sub>
+*Interface example from the project guide. This is not proof of headset validation.*
 
-</div>
+Optional window capture can expose other applications and send real input. Scripts and RLVa can restrict behavior if enabled. Media and grid content can include adult material. Review capture and streaming boundaries before sharing your screen. The beta uses manual updates and local diagnostic previews.
+
+## Feedback and credits
+
+[Report a bug or suggest a feature](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues/new/choose) using synthetic examples. **Issues are public after release.** Community support is best effort. Do not include raw logs, credentials, private messages or identities. Never send a password to a maintainer.
+
+Derived from [Aurora Viewer](https://github.com/Aurora-Viewer/Aurora-Viewer). Copyright © the Aurora Viewer contributors and other credited authors. Modified through 30 December 2026. See [GPLv3 or later](LICENSE), [notices](NOTICE.md), [third-party materials](THIRD-PARTY-LICENSES.md) and [trademarks](TRADEMARKS.md). Source history retains the original Aurora ancestry. The matching release source ZIP includes locked dependency sources and build scripts.
+
+Development included AI coding assistance. The supplied Lantern XR product identity contains AI-generated artwork. It is kept separate from upstream proposals. See [provenance](docs/lantern/PROVENANCE.md).

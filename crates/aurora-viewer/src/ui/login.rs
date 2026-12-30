@@ -1612,13 +1612,13 @@ pub fn show(
             ui.set_width(card_w);
             ui.vertical_centered(|ui| {
                 if let Some(l) = logo {
-                    let r = ui.add(egui::Image::new(l).fit_to_exact_size(Vec2::splat(logo_size))).rect;
+                    let r = crate::branding::login_logo(ui, p.ink, l, logo_size);
                     // soft light behind the logo (additive)
                     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("halo")));
                     super::aurora_bg::radial_glow(&painter, r.center(), 150.0, p.violet, 0.42);
                 }
                 ui.add_space(2.0);
-                ui.label(RichText::new("Aurora Viewer").size(34.0).strong().color(p.ink));
+                ui.label(RichText::new(crate::branding::EDITION).size(22.0).strong().color(p.ink));
                 ui.label(RichText::new(client_tagline()).size(13.0).color(p.violet_pale));
                 ui.add_space(18.0);
             });
@@ -1744,7 +1744,9 @@ pub fn show(
                         });
                     });
                     ui.horizontal(|ui| {
-                        super::widgets::switch(ui, p, &mut settings.remember_password);
+                        ui.add_enabled_ui(aurora_updater::test_environment().is_none(), |ui| {
+                            super::widgets::switch(ui, p, &mut settings.remember_password)
+                        });
                         ui.label(
                             RichText::new(aurora_i18n::tr!("ui-login-remember-password"))
                                 .size(12.5)

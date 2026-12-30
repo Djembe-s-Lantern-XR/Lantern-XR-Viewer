@@ -13,6 +13,13 @@
 //! Like LLVersionInfo (indra/newview/llversioninfo.cpp), every consumer
 //! reads the same build information. Aurora's release tag is authoritative.
 
+/// This fork is a separate test channel. Never register it as Aurora or
+/// use the upstream account, cache or release namespaces.
+pub const PRODUCT: &str = "Lantern XR Public Beta 4";
+pub const PROJECT: &str = "LanternXR-PublicBeta";
+pub const CHANNEL: &str = concat!("Lantern XR B4 ", env!("AURORA_BUILD_COMMIT"));
+pub const PERSONAL_BUILD: bool = true;
+
 /// Release tag without `v`, with commit distance/hash metadata between tags.
 pub const fn version() -> &'static str {
     env!("AURORA_COMPILED_VERSION")
@@ -30,7 +37,7 @@ pub const fn commit() -> &'static str {
 
 /// HTTP clients use the same version as the interface.
 pub const fn user_agent() -> &'static str {
-    concat!("AuroraViewer/", env!("AURORA_COMPILED_VERSION"))
+    concat!("LanternXR/", env!("AURORA_COMPILED_VERSION"))
 }
 
 /// SL's login uses four numeric components, as LLVersionInfo::getVersion:

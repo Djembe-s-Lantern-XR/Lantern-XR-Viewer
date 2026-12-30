@@ -71,6 +71,7 @@ aurora-child = { version = "0.1.0", path = "../aurora-child", optional = true }
 openxr = "0.22"
 
 [features]
+vr-defaults = []
 xr-static-loader = ["openxr/static"]
 # NVIDIA DLSS in FSR's place in the renderer (dlss.rs), through Streamline's
 # interface, loaded at run time from files the user downloads or builds and

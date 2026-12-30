@@ -199,8 +199,11 @@ impl Anchor {
         Some(Quat::from_mat4(&(self.tracking * pose.matrix()?)).normalize())
     }
 
+    pub fn world_from_pose(self, pose: Pose) -> Option<Mat4> {
+        Some(Mat4::from_translation(self.correction) * self.rig * self.tracking * pose.matrix()?)
+    }
     pub fn eye(self, pose: Pose, fov: Fov, near: f32) -> Option<EyeView> {
-        let world = Mat4::from_translation(self.correction) * self.rig * self.tracking * pose.matrix()?;
+        let world = self.world_from_pose(pose)?;
         Some(EyeView {
             view: world.inverse(),
             projection: fov.projection(near)?,
@@ -458,6 +461,23 @@ mod tests {
         assert!((leaned.position.distance(position) - 0.1).abs() < 1e-5);
     }
 
+    #[test]
+    fn vr_close_surface_reverse_depth_is_consistent_in_both_eyes() {
+        for cm in [10., 5., 2., 1.] {
+            let n = cm / 100.;
+            for sign in [-1., 1.] {
+                let mut f = fov();
+                f.left += sign * 0.04;
+                f.right += sign * 0.04;
+                let p = f.projection(n).unwrap();
+                for depth in [0.012, 0.025, 0.04, 0.06, 0.11, 256.] {
+                    let clip = p * Vec4::new(0., 0., -depth, 1.);
+                    assert_eq!(clip.z <= clip.w, depth >= n);
+                    assert!((clip.z / clip.w - n / depth).abs() < 0.00001);
+                }
+            }
+        }
+    }
     #[test]
     fn stereo_asymmetric_edges_and_reverse_depth() {
         let f = fov();

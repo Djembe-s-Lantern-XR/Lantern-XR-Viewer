@@ -5343,8 +5343,85 @@ pub fn click_probe(mode: &str, pos: Vec3) -> NetEvent {
 
 /// All click actions, plus an inherited Buy on a child. Named modes isolate
 /// a target and App::demo_action_steps exercises the real picking / input.
+pub fn builder_events() -> Vec<NetEvent> {
+    let mut objects = Vec::new();
+    let block = |id, pos, scale, rgba| {
+        prim(
+            id,
+            pos,
+            Quat::IDENTITY,
+            scale,
+            shape(LL_PCODE_PATH_LINE, LL_PCODE_PROFILE_SQUARE, 100, 0, 0),
+            te(rgba, 0, false, 0.),
+            ExtraParams::default(),
+            "",
+        )
+    };
+    let z = floor_at(136., 128.);
+    for i in 0..10 {
+        let x = 136. + (i / 5) as f32 * 2.5;
+        let y = 128. + (i % 5) as f32 * 1.8 - 3.6;
+        let mut item = block(105700 + i, Vec3::new(x, y, z + 0.9), Vec3::splat(0.72), [0.36, 0.64, 0.93, 1.]);
+        item.owner_id = DEMO_AGENT;
+        match i {
+            1 => item.rotation = Quat::from_rotation_z(0.65) * Quat::from_rotation_x(0.35),
+            2 => item.scale = Vec3::splat(0.14),
+            3 => item.scale = Vec3::new(1.35, 1.42, 1.6),
+            4 => {
+                let mut child = block(105710, Vec3::Z * 0.58, Vec3::splat(0.48), [0.84, 0.35, 0.26, 1.]);
+                child.owner_id = DEMO_AGENT;
+                child.parent_id = item.local_id;
+                objects.push(child);
+            }
+            5 => {
+                for (j, face) in Arc::make_mut(item.texture_entry.as_mut().unwrap())
+                    .faces
+                    .iter_mut()
+                    .take(6)
+                    .enumerate()
+                {
+                    face.color = [0.2 + 0.12 * j as f32, 0.92 - 0.13 * j as f32, 0.45, 1.];
+                }
+            }
+            6 => item.texture_entry = Some(te([0.4, 0.8, 0.9, 0.34], 0, false, 0.)),
+            7 => {
+                item.owner_id = DEMO_NOVA;
+                item.update_flags = crate::ui::context::flags::OBJECT_ANY_OWNER;
+                item.texture_entry = Some(te([0.86, 0.19, 0.13, 1.], 0, false, 0.));
+            }
+            8 => {
+                item.update_flags |= 1 << 7 | 1 << 6;
+                item.texture_entry = Some(te([0.24, 0.85, 0.33, 1.], 0, false, 0.));
+            }
+            9 => item.scale = Vec3::new(0.55, 1.1, 0.24),
+            _ => {}
+        }
+        objects.push(item);
+    }
+    for i in 0..=10 {
+        for j in 0..2 {
+            let offset = i as f32 - 5.;
+            let mut mark = block(
+                105720 + i * 2 + j,
+                Vec3::new(137., 128., z + 0.025) + if j == 0 { Vec3::X } else { Vec3::Y } * offset,
+                if j == 0 {
+                    Vec3::new(0.018, 10., 0.014)
+                } else {
+                    Vec3::new(10., 0.018, 0.014)
+                },
+                [0.85, 0.85, 0.85, 1.],
+            );
+            mark.update_flags = 0;
+            objects.push(mark);
+        }
+    }
+    vec![NetEvent::ObjectUpdates { handle: HANDLE, objects }]
+}
 pub fn action_events() -> Vec<NetEvent> {
     let mode = std::env::var("AURORA_DEMO_ACTIONS").unwrap_or_default();
+    if mode == "builder-ready" {
+        return builder_events();
+    }
     if mode.starts_with("blend-") || mode.starts_with("mask-") {
         let behind = action_object(971, 2, 138.0, 126.0, [0.35, 0.65, 0.8, 1.0], "");
         return vec![

@@ -786,7 +786,7 @@ fn new_separator(ui: &mut egui::Ui, p: &Palette, gap: f32) {
 
 /// Actions for the menu's retained message, even after its row leaves the
 /// viewport or its line is evicted: copy, quote, then its author's menu.
-pub(super) fn message_menu(ui: &mut egui::Ui, env: &LineEnv, th: &mut Thread, target: &super::line_menu::Target) {
+pub(super) fn message_menu(ui: &mut egui::Ui, env: &LineEnv, th: Option<&mut Thread>, target: &super::line_menu::Target) {
     let line = &target.line;
     let p = env.p;
     let name = sender_name(env.world, env.own_name, line);
@@ -800,7 +800,9 @@ pub(super) fn message_menu(ui: &mut egui::Ui, env: &LineEnv, th: &mut Thread, ta
         });
         ui.ctx().copy_text(text);
     }
-    if crate::ui::menu::item(ui, p, "quote-filled", aurora_i18n::tr!("ui-chat-quote-message")) {
+    if let Some(th) = th
+        && crate::ui::menu::item(ui, p, "quote-filled", aurora_i18n::tr!("ui-chat-quote-message"))
+    {
         let (text, _, _) = body(env, line, &name);
         // the field holds one line: the quote, then the answer after it
         let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");

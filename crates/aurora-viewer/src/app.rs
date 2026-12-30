@@ -410,6 +410,8 @@ mod update_notice;
 mod vehicle_hud;
 mod viewer_stats;
 mod viewfinder;
+pub(crate) mod vr_chat;
+mod vr_input;
 mod vr_start;
 mod wearable_editor;
 mod wearable_favorites;
@@ -606,21 +608,10 @@ const FOV_SEND_EPSILON: f32 = 1e-3;
 /// targets of a 3840 x 2054 window at 240 x 128; texture_budget::Background).
 const PAUSED_RESOLUTION_DIVISOR: u32 = 16;
 
-/// The wolf logo (window icon, login and loading screens, About, system
-/// notifications), read from the branding folder: one file for the viewer,
-/// the README and the exe icon. Read through [`logo_png`]: as a const it
-/// was in the binary three times (one per module that reads it).
-static LOGO_PNG: &[u8] = include_bytes!("../../../assets/branding/aurora-logo.png");
-
-/// The wolf logo, from its one copy above.
+/// Square artwork shared by About, loading and system notifications.
 #[inline(never)]
 pub(crate) const fn logo_png() -> &'static [u8] {
-    LOGO_PNG
-}
-
-struct LogoData {
-    ui: egui::ColorImage,
-    icon: Option<(Vec<u8>, u32, u32)>,
+    crate::branding::MARK
 }
 
 fn login_portrait_is_full(width: u32, height: u32, target_w: u32, target_h: u32) -> bool {
@@ -674,7 +665,7 @@ pub struct App {
     gpu_losses: std::collections::VecDeque<Instant>,
     egui_ctx: egui::Context,
     logo: Option<egui::TextureHandle>,
-    logo_rx: Option<crossbeam_channel::Receiver<LogoData>>,
+    logo_rx: Option<crossbeam_channel::Receiver<egui::ColorImage>>,
     /// The window's icon, kept for a window a GPU recovery opens.
     window_icon: Option<winit::window::Icon>,
     world: World,
@@ -710,7 +701,9 @@ pub struct App {
     /// view, as mouselook does).
     vr_camera: Option<Camera>,
     vr_mode: Option<crate::camera::VrView>,
+    vr_run: bool,
     vr_rig_yaw: f32,
+    vr_chat: vr_chat::State,
     vr_head_rotation: glam::Quat,
     vr_head_pose: Option<aurora_render::HeadPose>,
     vr_body_follow: crate::camera::vr::BodyFollow,
@@ -856,6 +849,7 @@ pub struct App {
     /// egui's textures kept on the CPU, for the renderer of a GPU recovery
     /// (egui_shadow.rs), and whether the next frame hands them all over.
     egui_shadow: egui_shadow::EguiShadow,
+    xr_popup_shadow: egui_shadow::EguiShadow,
     egui_replay: bool,
     last_frame: Instant,
     /// Duration of the frame before the last one (s).
@@ -2553,13 +2547,8 @@ impl App {
         std::thread::spawn(move || match image::load_from_memory(logo_png()) {
             Ok(img) => {
                 let ui_img = img.resize(384, 384, image::imageops::FilterType::Triangle).to_rgba8();
-                let icon = img.resize(64, 64, image::imageops::FilterType::Triangle).to_rgba8();
                 let ci = egui::ColorImage::from_rgba_unmultiplied([ui_img.width() as usize, ui_img.height() as usize], ui_img.as_raw());
-                let (w, h) = icon.dimensions();
-                let _ = tx.send(LogoData {
-                    ui: ci,
-                    icon: Some((icon.into_raw(), w, h)),
-                });
+                let _ = tx.send(ci);
                 crate::scene::loading_logo::prepare(ui_img);
             }
             Err(e) => log::warn!("logo decode failed: {e}"),
@@ -2615,7 +2604,7 @@ impl App {
             egui_ctx,
             logo: None,
             logo_rx: Some(rx),
-            window_icon: None,
+            window_icon: crate::branding::window_icon(),
             world: {
                 let mut w = World::new(lib);
                 w.avatar_cache.set_store(Some(cache_root.clone()));
@@ -2650,7 +2639,9 @@ impl App {
             studio_photo_session: None,
             vr_camera: None,
             vr_mode: None,
+            vr_run: false,
             vr_rig_yaw: 0.0,
+            vr_chat: vr_chat::State::new(),
             vr_head_rotation: glam::Quat::IDENTITY,
             vr_head_pose: None,
             vr_body_follow: crate::camera::vr::BodyFollow::default(),
@@ -2727,6 +2718,7 @@ impl App {
             carry_keyed: None,
             outside_demo: None,
             egui_shadow: Default::default(),
+            xr_popup_shadow: Default::default(),
             egui_replay: false,
             last_frame: Instant::now(),
             prev_dt: 0.0,
@@ -4614,6 +4606,16 @@ impl App {
     }
 
     fn back_to_login(&mut self, error: Option<String>) {
+        self.vr_toggle = false;
+        self.vr_start_in = 0;
+        self.vr_at_start = false;
+        if let Some(gfx) = &self.gfx
+            && gfx.renderer.vr_engaged()
+        {
+            self.vr_chat.release(&gfx.window);
+            gfx.renderer.set_vr_enabled(false);
+            gfx.window.request_redraw();
+        }
         self.command_search.close();
         self.vf_end_session();
         self.director.session_ended();
@@ -4644,7 +4646,9 @@ impl App {
         // the login screen and Preferences say "L$" again, not the last grid's money
         aurora_i18n::set_currency("");
         // Capture the layout before replacing account-specific UI state.
-        self.chat_ui.remember_layout(&mut self.settings);
+        if self.vr_chat.desktop_windows.take().is_none() {
+            self.chat_ui.remember_layout(&mut self.settings);
+        }
         self.settings.show_camera_controls = self.panels.camera_controls;
         self.settings.show_movement_controls = self.panels.movement_controls;
         self.settings.save();
@@ -6902,7 +6906,7 @@ impl App {
         let still_held = self.down.iter().any(|k| self.run_group(k) == Some(group)) || (group == 0 && self.mouse_walks());
         if !still_held {
             self.temp_run = None;
-            if !self.always_run && !self.joystick.running {
+            if !self.always_run && !self.vr_run && !self.joystick.running {
                 self.send(NetCommand::SetAlwaysRun(false));
             }
         }
@@ -7998,6 +8002,9 @@ impl App {
     /// find_ui_sound: its play flag, its asset, the "Interface sounds"
     /// switch).
     fn play_ui_sound(&mut self, s: UiSound) {
+        if self.vr_mode.is_some() && self.vr_chat.mute_notice(s) {
+            return;
+        }
         if !self.settings.audio.ui_sounds {
             return;
         }
@@ -9002,7 +9009,7 @@ impl App {
         self.drop_clicks();
         self.on_left_release();
         self.release_object_hold();
-        if self.temp_run.take().is_some() && !self.always_run {
+        if self.temp_run.take().is_some() && !self.always_run && !self.vr_run {
             self.send(NetCommand::SetAlwaysRun(false));
         }
         self.set_mouselook_grab(false);
@@ -11711,7 +11718,8 @@ impl App {
         }
         // Route only the keyboard. Controls, the joystick and mouse steering
         // still send their own movement, even when they share a held direction.
-        let temp_run = (self.temp_run.is_some() || self.joystick.running || self.game_control.running) && !self.world.rlva.has("temprun");
+        let temp_run = (self.vr_run || self.temp_run.is_some() || self.joystick.running || self.game_control.running)
+            && !self.world.rlva.has("temprun");
         let seated_camera = SeatedView {
             sitting: self.world.agent.is_sitting(),
             in_world: self.in_world(),
@@ -11777,6 +11785,21 @@ impl App {
             self.joystick_flycam_step(&i, dt);
             return;
         }
+        let vertical = self.vr_chat.vertical_motion(
+            self.vr_camera.is_some()
+                && self.vr_focused
+                && !self.vr_chat.external_input()
+                && self.camera.free().is_none()
+                && !self.world.agent.is_sitting()
+                && !self.avatar_studio.active
+                && self.in_world()
+                && !self.world.teleporting
+                && self.world.movement_complete,
+        );
+        if vertical.fly {
+            self.toggle_fly();
+        }
+        i.up |= vertical.up && (!vertical.fly || self.world.agent.flying);
         let joystick_up =
             self.camera.free().is_none() && (self.joystick.motion.axes[2] > 0.0 || self.joystick.motion.jump || self.joystick.motion.rise);
         let player_movement_input = self.controls_pad_yaw != 0.0
@@ -11799,6 +11822,7 @@ impl App {
             i.down,
             i.up || joystick_up,
         );
+        i.down |= vertical.down;
         self.joystick_avatar(&mut i);
         self.game_control_keyboard(&i);
         self.game_control_avatar(&mut i);
@@ -13318,15 +13342,7 @@ impl App {
         if let Some(rx) = &self.logo_rx
             && let Ok(l) = rx.try_recv()
         {
-            self.logo = Some(self.egui_ctx.load_texture("logo", l.ui, egui::TextureOptions::LINEAR));
-            if let Some((rgba, w, h)) = l.icon
-                && let Ok(icon) = winit::window::Icon::from_rgba(rgba, w, h)
-            {
-                if let Some(g) = &self.gfx {
-                    g.window.set_window_icon(Some(icon.clone()));
-                }
-                self.window_icon = Some(icon);
-            }
+            self.logo = Some(self.egui_ctx.load_texture("logo", l, egui::TextureOptions::LINEAR));
             self.logo_rx = None;
         }
         if self.skin.maybe_reload(&self.egui_ctx, text_scale(&self.settings)) {
@@ -13340,6 +13356,7 @@ impl App {
         }
 
         self.frame_profile.lap(Lap::Start);
+        let xr_main_start = Instant::now();
         // ---- network events (time-boxed)
         let t_ev = Instant::now();
         self.world.events_this_frame = 0;
@@ -13558,6 +13575,12 @@ impl App {
             // AURORA_DEMO_MUTED_CHAT: the blocked resident among Nova's lines
             if let Some(e) = crate::demo::muted_chat::tick(self.world.agent.position).and_then(|ev| self.world.apply(ev)) {
                 self.on_app_event(e);
+            }
+            let headset = self.gfx.as_ref().is_some_and(|gfx| gfx.renderer.vr_engaged());
+            if let Some(event) = self.vr_chat.demo_message(self.world.agent.position, headset)
+                && let Some(event) = self.world.apply(event)
+            {
+                self.on_app_event(event);
             }
             // AURORA_DEMO_CHAT_RANGE: near and far speakers around us
             if let Some(e) = crate::demo::chat_range::tick(self.world.agent.position).and_then(|ev| self.world.apply(ev)) {
@@ -13830,11 +13853,68 @@ impl App {
         }
         let pose = self.vr_head_pose.filter(|p| p.fresh() && p.origin == self.world.main_region);
         self.vr_focused = gfx.renderer.vr_focused() && pose.is_some();
+        self.vr_chat
+            .engaged(&gfx.window, self.vr_focused && !self.exit_prompt.open, gfx.renderer.vr_engaged());
+        if let Some(mode) = self.vr_mode {
+            self.vr_chat.set_camera_mode(mode);
+        }
+        if gfx.renderer.vr_engaged() && !matches!(self.screen, Screen::World) && self.vr_mode.is_some() {
+            gfx.renderer.set_vr_enabled(false);
+        }
+        let ready = matches!(self.screen, Screen::World) && gfx.renderer.vr_engaged();
+        if self
+            .vr_chat
+            .begin_world(&gfx.window, &self.egui_ctx, ready, self.vr_focused, self.exit_prompt.open)
+        {
+            self.down.clear();
+            self.last_tap = None;
+            self.gesture_state.manager.release(None);
+            self.drop_clicks();
+            self.right_drag = false;
+            self.ime_preedit = false;
+        }
+        let navigating = self.vr_chat.mode() == vr_input::Mode::Navigation;
+        self.vr_chat.spatial_input(
+            &gfx.window,
+            gfx.renderer.take_vr_input(),
+            ready && self.vr_focused && !self.exit_prompt.open,
+            self.world.agent.flying,
+            if self.demo {
+                let pos = self.world.agent.server_pos;
+                pos.z <= crate::demo::floor_at(pos.x, pos.y) + crate::agent::STANDING_HEIGHT + 0.05
+            } else {
+                self.world.agent.velocity.z.abs() < 0.05
+            },
+        );
+        if gfx.renderer.vr_engaged() && self.vr_chat.native_workspace_enabled() {
+            self.xr_world_input(&gfx.window);
+        }
+        if navigating && self.vr_chat.mode() == vr_input::Mode::Interface {
+            self.down.clear();
+            self.last_tap = None;
+            self.check_temp_run();
+            self.gesture_state.manager.release(None);
+            self.drop_clicks();
+            self.on_left_release();
+            self.right_drag = false;
+        }
         if let Some(pose) = pose {
             self.vr_head_rotation = pose.rotation;
         } else {
             self.vr_head_rotation = glam::Quat::IDENTITY;
         }
+        if gfx.renderer.vr_engaged() {
+            aurora_render::XR_NEAR_MM.store(
+                if self.vr_chat.native_workspace_enabled() {
+                    (self.vr_chat.near_m() * 1000.).round() as u32
+                } else {
+                    0
+                },
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        self.camera.vr_flight_pose = self.vr_chat.flight_pose();
+        self.camera.vr_floor = self.vr_chat.floor_height();
         self.camera
             .vr_tracking(pose.filter(|p| self.vr_focused && p.revision == self.vr_revision));
         if gfx.renderer.vr_engaged() && self.vr_mode.is_none() {
@@ -13898,14 +13978,46 @@ impl App {
         // ---- agent / camera
         let typing = self.egui_ctx.egui_wants_keyboard_input();
         let vr_body_yaw = self.world.agent.yaw;
+        let running = self.vr_chat.run_request(
+            self.vr_focused
+                && self.vr_camera.is_some()
+                && !self.world.agent.flying
+                && !self.world.agent.is_sitting()
+                && !self.world.rlva.has("temprun")
+                && !self.exit_prompt.open
+                && !self.world.teleporting
+                && !self.vr_chat.editing_physical(),
+        );
+        if running != self.vr_run {
+            self.vr_run = running;
+            self.send(aurora_net::NetCommand::SetAlwaysRun(self.walk_run()));
+        }
         if self.vr_camera.is_some() && !self.world.agent.is_sitting() {
             self.world.agent.yaw = self.vr_rig_yaw;
         }
         self.update_move_input(typing, dt);
+        if self.vr_chat.editing_physical() {
+            self.input = Default::default();
+        }
         self.game_control_cursor_visibility();
         self.hold_demo_sky_view();
         if self.vr_camera.is_some() {
             self.vr_locomotion(vr_body_yaw, dt);
+            if self.frame_count.is_multiple_of(45)
+                && !self.demo
+                && (self.input.forward || self.input.back || self.input.strafe_left || self.input.strafe_right)
+                && std::env::var_os("LANTERN_XR_TRACE").is_some()
+            {
+                let v = self.world.agent.reported_velocity();
+                log::info!(target: "aurora_viewer::app::vr_chat",
+                    "XR travel run={} flying={} pitch_deg={:.1} server_horizontal_mps={:.2} server_vertical_mps={:.2}",
+                    self.walk_run() && !self.vr_walk_override.active(),
+                    self.world.agent.flying,
+                    self.world.agent.vr_pitch(&self.input).unwrap_or_default().to_degrees(),
+                    v.truncate().length(),
+                    v.z
+                );
+            }
         }
         if self.demo
             && let Ok(mode) = std::env::var("AURORA_DEMO_GROUNDING")
@@ -14454,6 +14566,8 @@ impl App {
             self.grow_geometry_ahead(&mut gfx.renderer, covered);
             self.scene.process_results(&mut gfx.renderer, &self.net);
             self.frame_profile.lap(Lap::Results);
+            use aurora_render::xr_metrics as detail;
+            let xr_pose_start = Instant::now();
             if self.demo
                 && let Some(mode) = &self.ao_demo
             {
@@ -14568,6 +14682,7 @@ impl App {
             let appearance = if skip_demo_loading { 0 } else { self.settings.avatar_loading_mode };
             self.scene.prepare_avatar_loading(&self.world, appearance);
             self.scene.update_foot_scope(&self.world, cull, world_frame);
+            detail::elapsed(&detail::PREP_US, xr_pose_start);
             let completed = self.scene.update_poses(&mut self.world, self.camera.position, world_frame);
             self.scene.set_auto_hover_second_life(matches!(
                 self.settings.grid,
@@ -14593,6 +14708,8 @@ impl App {
                 log::info!("own animation timed stop: {anim}, finish_anim={}", flags != 0);
             }
             self.frame_profile.lap(Lap::Poses);
+            let sync_at = detail::mark();
+            aurora_render::xr_metrics::elapsed(&aurora_render::xr_metrics::POSES_US, xr_pose_start);
             let mut exceptions = self.settings.render_exceptions_map();
             // the people lists' menus check the saved choice, before the
             // blocked residents' silhouettes below (allocation kept)
@@ -14658,7 +14775,7 @@ impl App {
             }
             let pan =
                 // (nor in the photo mode: the framing never moves by itself)
-                if studio_view.is_none()
+                if !self.vr_chat.edit_active() && studio_view.is_none()
                     && !self.photo_full_frame()
                     && self.build.open
                     && self.build.tool == crate::build::Tool::Edit
@@ -14688,14 +14805,11 @@ impl App {
                 ctrl: self.ctrl,
                 alt: self.alt,
             };
-            self.build.update(
-                &mut self.world,
-                &self.settings.build,
-                Some(&self.scene),
-                self.cursor_pos,
-                over_ui,
-                mods,
-            );
+            let xr_edit = self.xr_build_frame(gfx.renderer.vr_engaged() && self.vr_chat.native_workspace_enabled());
+            let (cam, cursor, over_ui) = xr_edit.unwrap_or((self.build.cam, self.cursor_pos, over_ui));
+            self.build.cam = cam;
+            self.build
+                .update(&mut self.world, &self.settings.build, Some(&self.scene), cursor, over_ui, mods);
             self.build.refresh_link_geometry(&self.world, &self.scene);
             // (nor while the Director's track plays or it films: the world alone)
             // (nor with the UI not drawn, Ctrl+Alt+F1: render_ui_3d's
@@ -14785,6 +14899,7 @@ impl App {
                 let camera_settings = late_camera_settings.unwrap_or_else(|| self.settings.camera.clone());
                 frame.eye_offset = self.scene.eyes_offset(&self.world, &self.world.agent_id);
                 frame.eye_midpoint = self.scene.eyes_midpoint_offset(&self.world, &self.world.agent_id);
+                frame.head_offset = self.scene.head_offset(&self.world, &self.world.agent_id);
                 frame.follow_joint_offset = camera_settings
                     .third_person_follow_joint
                     .and_then(|joint| self.scene.joint_offset(&self.world, &self.world.agent_id, joint.rig_name()));
@@ -14875,6 +14990,7 @@ impl App {
             }
             self.scene.sync(&mut gfx.renderer, &mut self.world, &cull);
             self.frame_profile.lap(Lap::Sync);
+            detail::lap(&detail::SCENE_PHASE_US, sync_at);
             {
                 // web pages and videos on faces (LLViewerMedia::updateMedia)
                 let a = &self.settings.audio;
@@ -15023,6 +15139,7 @@ impl App {
             self.spinning_cat_frame(&mut gfx.renderer, dt);
             self.scene.parts.lap(Part::ExtrasLines, t_part);
             self.frame_profile.lap(Lap::Extras);
+            let list_at = detail::mark();
             let focus = self
                 .camera
                 .look_at_focus_object_id()
@@ -15039,7 +15156,10 @@ impl App {
                 self.scene
                     .update_land_overlays(&mut gfx.renderer, &self.world, overlays, &self.palette);
                 self.scene.set_first_person(
-                    (self.camera.first_person_view() && studio_view.is_none()).then_some(self.settings.camera.show_avatar_in_mouselook),
+                    ((self.camera.first_person_view()
+                        || (self.vr_mode == Some(crate::camera::VrView::FirstPerson) && self.camera.flycam.is_none()))
+                        && studio_view.is_none())
+                    .then_some(self.settings.camera.show_avatar_in_mouselook),
                 );
                 self.scene.update_portal_clipping(&mut gfx.renderer, &self.world);
                 // (the frame's water clock, as FrameParams::time below)
@@ -15182,6 +15302,8 @@ impl App {
                     gfx.renderer.records.get(id).map(|r| Mat4::from_cols_array_2d(&r.model))
                 });
             self.frame_profile.lap(Lap::Lists);
+            detail::lap(&detail::LIST_US, list_at);
+            let stream_at = detail::mark();
             if self.demo && std::env::var_os("AURORA_DEMO_ANIMESH").is_some() && self.frame_count.is_multiple_of(120) {
                 self.scene.log_demo_animesh(&self.world);
             }
@@ -15220,6 +15342,7 @@ impl App {
             let texture_budget = self.texture_budget_bytes(&gfx.renderer.info);
             self.scene
                 .stream(&mut gfx.renderer, &self.net, &self.world, texture_budget, frame_time);
+            detail::lap(&detail::STREAM_US, stream_at);
             if let Some(wants) = self.scene.textures.take_host_wants() {
                 self.send(NetCommand::SyncHostImages(wants));
             }
@@ -15230,6 +15353,7 @@ impl App {
         }
         self.perf.update_ms = t_up.elapsed().as_secs_f32() * 1000.0;
         self.frame_profile.lap(Lap::Stream);
+
         // the parts of the `Params` lap (`p_*` in the profile)
         let mut t_part = Instant::now();
 
@@ -15558,6 +15682,7 @@ impl App {
             f64::from(world_clock()),
         );
         t_part = self.scene.parts.lap(Part::ParamsEnv, t_part);
+        let light_at = aurora_render::xr_metrics::mark();
         // (nothing below that only feeds the drawing while the 3D drawing is
         // paused: the mirror, the water's ripples and splashes, the
         // particles' simulation and the local lights; the frame draws none
@@ -15731,6 +15856,7 @@ impl App {
             self.with_moment_light(lights, spot_shadows)
         };
         t_part = self.scene.parts.lap(Part::ParamsLights, t_part);
+        aurora_render::xr_metrics::lap(&aurora_render::xr_metrics::LIGHT_US, light_at);
         let probes = if in_world && studio_view.is_none() {
             let slots = gfx.renderer.probe_slots_held(self.settings.probe_count.clamp(8, 256));
             // AURORA_PROBE_LEVEL for this launch (0 to 3), else the setting
@@ -15844,7 +15970,67 @@ impl App {
             .zip(self.world.main_origin())
             .map(|(frame, main)| crate::scene::land_map::FarDrawn::new(frame, main, self.camera.position));
         let (sun_shadows, shadows_to_come) = sun_shadows(self.photo_shadow_quality(), &self.screen);
+        use aurora_render::xr_metrics as metrics107;
+        let panels_at = metrics107::mark();
+        if panels_at.is_some() {
+            use std::sync::atomic::Ordering::Relaxed;
+            let st = &self.scene.stats;
+            metrics107::VISIBLE.store((st.avatars.full_in_view + st.avatars.impostors_in_view) as u64, Relaxed);
+            metrics107::HIDDEN.store((st.avatars_hidden) as u64, Relaxed);
+            metrics107::POSED.store((st.posed) as u64, Relaxed);
+            metrics107::REBUILT.store((st.skeletons_rebuilt) as u64, Relaxed);
+            metrics107::ANCHORED.store((st.anchored) as u64, Relaxed);
+            metrics107::OBJECTS.store((st.visible_objects) as u64, Relaxed);
+            metrics107::MOVERS.store((st.movers) as u64, Relaxed);
+            metrics107::UPDATED.store((st.synced) as u64, Relaxed);
+            metrics107::FLEX.store((st.flexies) as u64, Relaxed);
+            metrics107::CULL_US.store((st.cull_ms * 1000.) as u64, Relaxed);
+            metrics107::SYNC_US.store((st.sync_ms * 1000.) as u64, Relaxed);
+            metrics107::BACKLOG.store((st.sync_backlog) as u64, Relaxed);
+            metrics107::DRAW.store((self.settings.draw_distance) as u64, Relaxed);
+            metrics107::SHADOW.store((self.settings.shadows) as u64, Relaxed);
+            metrics107::PRESET.store((self.settings.shadow_quality) as u64, Relaxed);
+        }
+        let vr_chat = if gfx.renderer.vr_engaged() {
+            self.vr_chat.dashboard_header(
+                ui::bars::clock::text(self.system_island()),
+                self.perf.fps,
+                self.world.balance.filter(|_| self.settings.show_balance),
+                &self.settings.audio,
+            );
+            self.vr_chat.list_huds(&self.world, &self.scene, |id| {
+                self.build
+                    .props
+                    .get(id)
+                    .or_else(|| self.interactions.props.get(id))
+                    .map(|p| p.name.clone())
+            });
+            let (panel, outgoing) = self.vr_chat.frame(
+                &gfx.window,
+                &mut self.world,
+                &self.palette,
+                &self.settings.keybinds,
+                &self.egui_ctx,
+                self.demo,
+            );
+            self.vr_chat.dashboard_audio(&mut self.settings.audio);
+            if let Some(outgoing) = outgoing {
+                if aurora_render::vr_chat_profile_enabled() {
+                    log::info!("XR Nearby Chat: dispatching local composer action");
+                }
+                self.send_local_chat(outgoing);
+            }
+            panel
+        } else {
+            Vec::new()
+        };
+        metrics107::lap(&metrics107::PANELS_PREP_US, panels_at);
         let mut fp = FrameParams {
+            vr_edit: None,
+            vr_hud: self.vr_chat.xr_huds(&self.scene),
+            vr_hud_clip: None,
+            vr_mirror: self.vr_chat.xr_mirror(),
+            vr_chat,
             // (a window behind past the driver's budget, or on a card another
             // program keeps busy, pauses its 3D drawing: its 3D targets
             // shrink, texture_budget::Background, busy_pause.rs)
@@ -16198,6 +16384,7 @@ impl App {
         self.scene.parts.lap(Part::ParamsProbes, t_part);
 
         self.frame_profile.lap(Lap::Params);
+        let xr_ui_start = Instant::now();
         // ---- UI
         let t_ui = Instant::now();
         self.world.objects.refresh_labelled();
@@ -16212,6 +16399,50 @@ impl App {
         ui::fonts::preview::release_unused(&self.egui_ctx);
         let tearoff_release = self.outside_frame_start(event_loop, &gfx.window, &mut gfx.renderer);
         let mut raw = gfx.egui_state.take_egui_input(&gfx.window);
+        let standalone = gfx.renderer.vr_engaged() && self.vr_chat.native_workspace_enabled();
+        if standalone && self.in_world() && self.vr_chat.desktop_windows.is_none() {
+            self.vr_chat.desktop_windows = Some([
+                self.panels.chat,
+                self.panels.inventory,
+                self.panels.people,
+                self.panels.settings,
+                self.panels.minimap,
+            ]);
+            self.chat_ui.remember_layout(&mut self.settings);
+        } else if !standalone && let Some(saved) = self.vr_chat.desktop_windows.take() {
+            self.chat_ui.restore_desktop_nearby(&self.settings);
+            [
+                self.panels.chat,
+                self.panels.inventory,
+                self.panels.people,
+                self.panels.settings,
+                self.panels.minimap,
+            ] = saved;
+        }
+        let xr_workspace = gfx.renderer.vr_engaged() && self.vr_chat.workspace_input(&mut raw, &self.egui_ctx);
+        if self.vr_chat.native_workspace_enabled() {
+            for (name, open) in self
+                .vr_chat
+                .native_window_inputs(&gfx.window, &self.egui_ctx, &mut self.outside, gfx.renderer.vr_engaged())
+            {
+                match name {
+                    "conversation:nearby" => self.chat_ui.set_vr_nearby(&self.egui_ctx, open),
+                    "conversations" => Self::apply_vr_floater(&self.egui_ctx, name, &mut self.panels.chat, open),
+                    "inventory" => Self::apply_vr_floater(&self.egui_ctx, name, &mut self.panels.inventory, open),
+                    "people" => Self::apply_vr_floater(&self.egui_ctx, name, &mut self.panels.people, open),
+                    "minimap" => Self::apply_vr_floater(&self.egui_ctx, name, &mut self.panels.minimap, open),
+                    "portals" => Self::apply_vr_floater(&self.egui_ctx, name, &mut self.portal_ui.open, open),
+                    "preferences" => {
+                        if open && self.vr_chat.open_vr_settings {
+                            self.options_ui.open(ui::options::Page::Vr, 0);
+                            self.vr_chat.open_vr_settings = false;
+                        }
+                        Self::apply_vr_floater(&self.egui_ctx, name, &mut self.panels.settings, open);
+                    }
+                    _ => {}
+                }
+            }
+        }
         if let Some(release) = tearoff_release {
             // End the old press before processing any new pointer input.
             raw.events.splice(..0, [release, egui::Event::PointerGone]);
@@ -16559,6 +16790,75 @@ impl App {
                 .refresh_selection_face_counts(&self.world, |id| self.scene.meshes.face_count(id));
         }
         let mut actions = UiActions::default();
+        let (bar, audio, mic) = self.vr_chat.take_strip();
+        actions.bar = bar;
+        actions.audio = audio;
+        if mic && !self.settings.audio.mic_hold {
+            self.toggle_mic();
+        }
+        if let Some((item, object)) = self.vr_chat.take_hud_removal()
+            && !self.world.rlva_has_locked_hud()
+            && let Some(root) = self.world.objects.index_of_uuid(&object)
+            && self.world.hud_root(root) == Some(root)
+            && self
+                .world
+                .objects
+                .get(root)
+                .is_some_and(|o| o.attachment_item_id().filter(|x| !x.is_nil()).unwrap_or(o.full_id) == item)
+            && self.world.inventory.items.contains_key(&item)
+        {
+            self.apply_appearance_action(crate::world::appearance::Action::Remove(item));
+        }
+        if let Some(command) = self.vr_chat.take_toolbar_command() {
+            match command {
+                "xr_physical" => {
+                    self.options_ui.open(ui::options::Page::Vr, 0);
+                    vr_chat::physical_section(&ctx);
+                    self.panels.settings = true;
+                }
+                "xr_radar" => {
+                    self.panels.people_tab = ui::people::TAB_NEARBY;
+                    self.panels.people = true;
+                }
+                "xr_appearance" | "xr_appearance_open" => {
+                    if !(self.world.agent.is_sitting()
+                        && !self
+                            .world
+                            .rlva_allows_command(&NetCommand::OneShotControl(control::STAND_UP), uuid::Uuid::nil()))
+                        && (command == "xr_appearance" || !self.panels.appearance)
+                    {
+                        ui::widgets::toggle_floater(&ctx, "appearance", &mut self.panels.appearance);
+                    }
+                }
+                "xr_build" | "xr_build_open" if self.world.rlva_can_build() => {
+                    if command == "xr_build" && self.build.open && self.build.main_open {
+                        self.build.close(&mut self.world, &mut self.settings.build);
+                    } else if !self.build.open || !self.build.main_open {
+                        self.build.open_build(crate::build::Tool::Edit);
+                    }
+                }
+                "xr_camera" if self.vr_mode.is_some() => self.cycle_gamepad_view(),
+                "xr_view_reset" if self.vr_mode.is_some() => self.reset_gamepad_view(),
+                "xr_logout_confirmed" => self.confirm_exit(ui::exit::Action::Logout),
+                "xr_quit" => self.confirm_exit(ui::exit::Action::Quit),
+                "xr_exit" => {
+                    self.vr_start_in = 0;
+                    self.vr_toggle = false;
+                    gfx.renderer.set_vr_enabled(false);
+                    gfx.window.request_redraw();
+                }
+                "xr_stand" => {
+                    if self.world.agent.is_sitting() {
+                        self.sit_stand_shortcut();
+                    }
+                }
+                "xr_history" => {
+                    self.notif_ui.open = true;
+                    self.notif_ui.center.tab = ui::notification_center::Tab::History;
+                }
+                _ => actions.bar = ui::bars::run_command(&ctx, command, &mut self.panels),
+            }
+        }
         let presentation = gfx.renderer.presentation();
         self.frame_profile.lap(Lap::UiPrep);
         // Bug report form (disabled, see main.rs):
@@ -16618,7 +16918,21 @@ impl App {
         // Director and Photo) lets go of it.
         self.controls_held.clear();
         self.controls_pad_yaw = 0.0;
+        let bridge_preferences = self.panels.settings && self.vr_chat.native_workspace_enabled();
+        if bridge_preferences {
+            self.vr_chat.toolbar_preferences_begin(&ctx, gfx.renderer.vr_engaged());
+        }
+        ui::widgets::xr_workspace(&ctx, xr_workspace);
+        ui::widgets::set_controller_press(&ctx, gfx.renderer.vr_engaged() && self.vr_chat.controller_content_press());
+        let workspace_passes = xr_workspace.then(|| {
+            let passes = ctx.options(|o| o.max_passes);
+            ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
+            passes
+        });
         let mut full = ctx.run_ui(raw, |ui| {
+            if xr_workspace {
+                self.vr_chat.workspace_chrome(ui, &self.palette, &gfx.window);
+            }
             self.sound_cues.pass_start(ui.ctx());
             // before any field reads its keys: Ctrl+W is the frontmost window's
             ui::close_key::begin(ui.ctx());
@@ -16643,7 +16957,7 @@ impl App {
             }
             actions.ui_scale_changed |= ui::options::scale_keyboard(ui.ctx(), &mut self.settings.ui_scale, &mut self.settings.bar_scale);
             crate::outside::carry::hint(ui.ctx(), &self.palette);
-            if inventory_drop.is_empty() {
+            if inventory_drop.is_empty() && !(gfx.renderer.vr_engaged() && self.vr_chat.native_workspace_enabled()) {
                 inventory_drop = self.inventory_drag_input(ui.ctx(), &gfx.renderer);
                 if library_drop.is_none() {
                     library_drop = self.texture_library_drag_input(ui.ctx(), &mut gfx.renderer);
@@ -16661,11 +16975,34 @@ impl App {
             windows_ms += t.elapsed().as_secs_f32() * 1000.0;
             // last: the room egui's own pointer test reads (#6657)
             ui::widgets::record_root_room(ui);
+            if xr_workspace {
+                self.vr_chat.workspace_cursor(ui.ctx());
+                vr_chat::click::after(ui.ctx());
+            }
         });
+        if self.vr_chat.native_workspace_enabled() && gfx.renderer.vr_engaged() {
+            self.vr_chat.sync_native_visibility(
+                &gfx.window,
+                &ctx,
+                [
+                    self.chat_ui.vr_nearby_open(),
+                    self.panels.chat,
+                    self.panels.inventory,
+                    self.panels.people,
+                    self.panels.settings,
+                    self.portal_ui.open,
+                    self.panels.minimap,
+                ],
+            );
+        }
+        self.vr_chat.toolbar_preferences_end(&ctx, &gfx.window, gfx.renderer.vr_engaged());
+        if let Some(passes) = workspace_passes {
+            ctx.options_mut(|o| o.max_passes = passes);
+        }
         // the layers of tooltips and popups no longer shown, a capture's too
         self.layout_autosave.prune_layers(&ctx);
         // a capture leaves the user's layout as it is (as at exit)
-        if self.capture.is_none() {
+        if self.capture.is_none() && !standalone {
             self.layout_autosave.after_pass(&ctx, Instant::now());
         }
         // what the windows outside copy or open leaves with the viewer's
@@ -16727,6 +17064,12 @@ impl App {
         self.ui_parts
             .add(Part::UiPass, t_pass.elapsed().as_secs_f32() * 1000.0 - windows_ms);
         self.frame_profile.lap(Lap::Ui);
+        {
+            use aurora_render::xr_metrics as timing;
+            timing::elapsed(&timing::UI_US, xr_ui_start);
+            timing::elapsed(&timing::MAIN_US, xr_main_start);
+            timing::SAMPLES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         // Native bitmap cursors, including the original Firestorm hotspot.
         // Set this every frame because egui's custom cursor output is sticky.
         full.platform_output.cursor_image = None;
@@ -16926,6 +17269,10 @@ impl App {
                 self.plate_hover,
             );
         }
+        if self.vr_chat.native_workspace_enabled() && self.vr_chat.mode() == vr_input::Mode::Interface {
+            full.platform_output.cursor_image = None;
+            full.platform_output.cursor_icon = egui::CursorIcon::None;
+        }
         // a picture is sent from `cursor_shown`, once: egui-winit would send
         // it again at every frame (cursors.rs)
         let picture = full
@@ -16954,8 +17301,29 @@ impl App {
         let mut textures = self.outside.take_textures();
         textures.append(std::mem::take(&mut full.textures_delta));
         let textures_changed = !textures.set.is_empty();
-        if gpu_recovery::shadow_kept() {
+        if gpu_recovery::shadow_kept() || self.vr_chat.native_workspace_enabled() {
             self.egui_shadow.note(&textures);
+        }
+        if self.vr_chat.native_workspace_enabled() {
+            self.vr_chat
+                .native_window_outputs(&ctx, &gfx.window, &mut self.outside, &textures, &self.egui_shadow);
+        }
+        fp.vr_edit = self.vr_chat.edit_mesh.take();
+        if standalone && !xr_workspace {
+            if ctx.memory(|m| m.top_modal_layer().is_some()) {
+                self.vr_chat.reveal();
+            }
+            // Independent native viewports published their own draw lists.
+            // Never tessellate or submit the desktop behind the headset.
+            full.shapes.clear();
+        }
+        if xr_workspace {
+            self.vr_chat
+                .publish_workspace(&ctx, &full.shapes, full.pixels_per_point, &textures, &self.egui_shadow);
+            full.shapes.clear();
+        }
+        if self.vr_chat.native_workspace_enabled() {
+            self.vr_chat.retain_rendered_hosts(&mut fp.vr_chat);
         }
         if std::mem::take(&mut self.egui_replay) {
             log::info!("GPU recovery: egui's textures sent again ({} KB)", self.egui_shadow.bytes() >> 10);
@@ -17361,14 +17729,19 @@ impl App {
             &self.settings,
             self.seen_in_front(),
             self.instances.peers().in_front() || (self.demo && crate::instances::demo_peer_front()),
-            timed,
+            timed || gfx.renderer.vr_engaged(),
             self.director_filming(),
         );
         // gaming mode: the loop crawls, slower still out of sight; not
         // while a photo is drawn (app/gaming_mode.rs)
         let hidden = self.occluded || self.window_hidden.minimized(&gfx.window).unwrap_or(false);
         crate::window_show::tell_cover(&gfx.window);
-        let cap = gaming_mode::cap(cap, self.gaming_mode_pauses() && !timed, hidden, self.outside.focused());
+        let cap = gaming_mode::cap(
+            cap,
+            self.gaming_mode_pauses() && !timed && !gfx.renderer.vr_engaged(),
+            hidden,
+            self.outside.focused(),
+        );
         // the mode the window presents in, not the setting: Windows' DLSS
         // frame generation presents in the vsync-off mode whatever it says
         let vsync = presents_in_vsync(gfx.renderer.present_mode(), gfx.renderer.vsync());
@@ -17388,6 +17761,12 @@ impl App {
         let per_drawn = shown_per_drawn(ui::perf::fg_shown_per_drawn());
         let drawn = drawn_cap(cap, per_drawn);
         let paced_by_vsync = paced_by_vsync(vsync, monitor_hz, drawn);
+        if gfx.renderer.vr_engaged() {
+            aurora_render::XR_PACING.store(
+                ((cap.max(0.) as u32) << 2) | u32::from(self.in_front()) | (u32::from(hidden) << 1),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         let target = (drawn >= 1.0 && !paced_by_vsync).then(|| Duration::from_secs_f32(1.0 / drawn));
         // (while Windows holds the window, this thread is left to its loop:
         // the wait is done between the frames, on another thread)
@@ -18280,6 +18659,9 @@ impl App {
                 self.on_left_release();
                 self.shift = false;
             }
+        }
+        if self.demo && self.frame_count.is_multiple_of(360) && std::env::var("AURORA_DEMO_HUDS").is_ok_and(|m| m == "pages") {
+            self.world.apply(crate::demo::hud::pages(!self.frame_count.is_multiple_of(720)));
         }
         // AURORA_DEMO_HUDS=slide: the HUD's script moves its card once, at frame 720.
         if self.demo && self.frame_count == 720 && std::env::var("AURORA_DEMO_HUDS").is_ok_and(|m| m == "slide") {
@@ -19997,7 +20379,7 @@ impl App {
         self.poll_safe_graphics();
         match a.login {
             LoginAction::Login if !self.updater.blocks_login() && aurora_updater::test_environment().is_none() => self.start_login(),
-            LoginAction::CheckUpdates => self.updater.check(self.net.runtime(), true),
+            LoginAction::CheckUpdates => self.egui_ctx.open_url(egui::OpenUrl::new_tab(crate::links::BETA_RELEASES)),
             LoginAction::ReportBug => self.open_issue_chooser(),
             LoginAction::CopyVersion => self.copy_version(),
             LoginAction::SafeGraphics(choice) => self.safe_graphics_choice(choice),
@@ -20160,7 +20542,7 @@ impl App {
         match a.bar {
             BarAction::ImportStreamList => self.import_stream_list(),
             BarAction::ExportStreamList => self.export_stream_list(),
-            BarAction::CheckUpdates => self.updater.check(self.net.runtime(), true),
+            BarAction::CheckUpdates => self.egui_ctx.open_url(egui::OpenUrl::new_tab(crate::links::BETA_RELEASES)),
             BarAction::ReportBug => self.open_issue_chooser(),
             BarAction::CommandSearch => self.command_search_button(),
             BarAction::CopyVersion => self.copy_version(),
@@ -21842,6 +22224,14 @@ impl App {
     /// setting is the viewer's own (settings.rs), so all of them can change
     /// before login; only the transcripts folder belongs to an account, and
     /// its group says so until one is logged in (`chat_log_dir` stays empty).
+    fn apply_vr_floater(ctx: &egui::Context, name: &str, current: &mut bool, open: bool) {
+        if open {
+            ui::widgets::open_floater(ctx, name, current);
+        } else {
+            *current = false;
+        }
+    }
+
     fn draw_options(&mut self, ctx: &egui::Context, p: &Palette, a: &mut UiActions) {
         let started = std::time::Instant::now();
         let mut open = self.panels.settings;
@@ -22271,7 +22661,9 @@ impl App {
         self.dlss_update_ui(&ctx, &p);
         // mouselook begun or ended: the windows go or come back, and the
         // fields let the keyboard go (#2897)
-        let mouselook = matches!(self.screen, Screen::World) && self.camera.mouselook();
+        let mouselook = matches!(self.screen, Screen::World)
+            && self.camera.mouselook()
+            && !(renderer.vr_engaged() && self.vr_chat.native_workspace_enabled());
         if self
             .interface
             .follow_mouselook(&ctx, mouselook, self.settings.camera.show_interface_in_mouselook)
@@ -22877,7 +23269,7 @@ impl App {
                 self.sync_layout_mirrors();
                 let favorites_shown = ui::bars::favorites::take_shown(&ctx);
                 let here = parcel_landmark.as_ref().is_some_and(|lm| lm.favorite);
-                let favorites = self.favorites_view(favorites_shown, here);
+                let favorites = self.favorites_view(favorites_shown || self.portal_ui.open && self.vr_mode.is_some(), here);
                 let location_landmarks = self.world.landmarks.named(&self.world.inventory);
                 let (classic_bars, islands) = self.bars_look();
                 self.poser_consent_ui(&ctx, &p, false);
@@ -23139,6 +23531,10 @@ impl App {
                 // any bar is drawn: the bottom and side bars also show
                 // without the top bar (hidden interface, mouselook chat)
                 tb = crate::frame_profile::step("bars_status", tb);
+                if renderer.vr_engaged() {
+                    self.vr_chat
+                        .wrist_info(&status, &favorites, self.mic_on, self.settings.audio.mic_hold, media);
+                }
                 self.toolbar_ui.edit_particles = status.edit_particles;
                 self.toolbar_ui.fly_override_active = status.fly_override;
                 self.toolbar_ui.quickjump_active = status.quickjump;
@@ -23402,6 +23798,11 @@ impl App {
                     );
                 });
                 tb = crate::frame_profile::step("bars_prepare", tb);
+                let panels_only = renderer.vr_engaged() && self.vr_chat.native_workspace_enabled() && !self.vr_chat.tools_visible();
+                if panels_only {
+                    chrome.top = false;
+                    chrome.bottom = false;
+                }
                 if chrome.top && !toolbar_settings.composed {
                     let (bar, audio_action) = ui::bar_scale::show(ui, egui::Id::unique("bars_scaled_top"), |ui| {
                         ui::bars::top_bars(
@@ -23576,6 +23977,9 @@ impl App {
                     }
                 }
                 let (room, side_action) = ui::bar_scale::show(ui, egui::Id::unique("bars_scaled_sides"), |ui| {
+                    if panels_only {
+                        shown_sides = [false; 2];
+                    }
                     let (room, action) = ui::bars::side::bars(
                         ui,
                         &p,
@@ -23594,7 +23998,7 @@ impl App {
                 });
                 area = room;
                 tb = crate::frame_profile::step("bars_side", tb);
-                if toolbar_settings.composed {
+                if toolbar_settings.composed && !panels_only {
                     let (bar, audio_action) = ui::bar_scale::show(ui, egui::Id::unique("bars_scaled_chrome"), |ui| {
                         ui::bars::chrome::show(
                             ui,
@@ -23887,7 +24291,7 @@ impl App {
                         prepared.animation,
                     );
                 }
-                self.build_windows(&ctx, &p, &mut contents_actions);
+                self.build_windows(&ctx, &p, &mut contents_actions, renderer.vr_engaged());
                 let icons = &self.skin.icons;
                 ui::debug_overlay::draw(
                     &ctx,
@@ -23993,6 +24397,7 @@ impl App {
                     }
                 }
                 if self.skin.layout.chat_toasts
+                    && !(renderer.vr_engaged() && self.vr_chat.native_workspace_enabled())
                     && (crate::demo::chat_volume_comparison() || !ui::chat::nearby_chat_shown(&ctx, &self.chat_ui, self.panels.chat))
                 {
                     // FSBubblesHideConsoleAndToasts: the residents' lines are
@@ -24829,15 +25234,20 @@ impl App {
                 // shortcuts off; over the pie menu their own Delete already
                 // deletes the selection the right-click made.
                 facts.delete_key = !(self.build.open && use_pie);
-                if ui::context::show(
-                    &ctx,
-                    &p,
-                    &mut self.context_menu,
-                    &facts,
-                    use_pie,
-                    &mut self.settings.world_context_menus,
-                    &mut self.context_customization,
-                ) {
+                let menu_changed = if renderer.vr_engaged() && self.vr_chat.owns_popup() {
+                    self.xr_draw_menu(&facts, use_pie)
+                } else {
+                    ui::context::show(
+                        &ctx,
+                        &p,
+                        &mut self.context_menu,
+                        &facts,
+                        use_pie,
+                        &mut self.settings.world_context_menus,
+                        &mut self.context_customization,
+                    )
+                };
+                if menu_changed {
                     self.settings.save();
                 }
                 if had_menu && self.context_menu.is_none() {
@@ -25047,7 +25457,8 @@ impl App {
                 let aurora = self.notifications_aurora();
                 let dnd = self.world.status.dnd;
                 let full_frame = self.photo_full_frame();
-                let toasts_hidden = self.camera.mouselook() || full_frame;
+                let spatial_inbox = renderer.vr_engaged() && self.vr_chat.native_workspace_enabled();
+                let toasts_hidden = spatial_inbox || self.camera.mouselook() || full_frame;
                 self.world.notifications.aurora = aurora;
                 let prompt_allowed = !toasts_hidden && !dnd && self.world.notifications.started;
                 // #1404: a message to the whole region in the middle of the
@@ -25075,7 +25486,8 @@ impl App {
                 }
                 // #465: a teleport offer, an offer of friendship, then a
                 // resident's gift there too, one after the other
-                let middle = prompt_allowed && region_shown.is_none();
+                let middle =
+                    prompt_allowed && region_shown.is_none() && !(renderer.vr_engaged() && self.vr_chat.native_workspace_enabled());
                 self.begin_moments(ctx.input(|i| i.time));
                 self.show_preview_pictures();
                 let mut moment_answers = self.show_teleport_moment(&ctx, &p, middle);
@@ -25100,7 +25512,7 @@ impl App {
                     images: &self.ui_images,
                     emoji: &mut self.emoji,
                     hidden: toasts_hidden,
-                    scripts_in_view: self.camera.mouselook() && !full_frame,
+                    scripts_in_view: !spatial_inbox && self.camera.mouselook() && !full_frame,
                     message_seconds: f64::from(self.settings.im_toast_seconds),
                     tip_seconds: f64::from(self.settings.tip_toast_seconds),
                     restart,
@@ -25112,6 +25524,9 @@ impl App {
                 // lists leave it while they are drawn, then come back
                 let mut list = std::mem::take(&mut self.world.notifications);
                 let mut hist = std::mem::take(&mut self.world.notification_history);
+                // Let the native presentation timers and history advance in XR.
+                // Only suppress desktop toast surfaces. The VR center draws the
+                // same records and sends explicit replies through the native path.
                 let (mut answers, asks) = if aurora {
                     ui::notification_center::show(
                         &ctx,
@@ -25137,6 +25552,12 @@ impl App {
                         dnd,
                     )
                 };
+                answers.extend(
+                    self.vr_chat
+                        .prompt_replies()
+                        .into_iter()
+                        .filter(|(id, _)| list.list.iter().any(|n| n.id == *id)),
+                );
                 self.world.notifications = list;
                 self.world.notification_history = hist;
                 // the grip moved the center's width: kept, and saved when released
@@ -25151,7 +25572,7 @@ impl App {
                 self.show_region_restart(&ctx, &p);
                 self.show_link_health(&ctx, &p);
                 self.order_region_restart(&ctx, aurora);
-                for ask in asks {
+                for ask in asks.into_iter().chain(self.vr_chat.history_actions()) {
                     self.on_notification_ask(&ctx, ask);
                 }
                 answers.extend(moment_answers);
@@ -25355,7 +25776,7 @@ impl App {
                 if !self.avatar_studio.active {
                     self.studio_lights(&ctx, projector);
                 }
-                self.portals_window(&ctx, &p);
+                self.portals_window(&ctx, &p, &favorites);
                 self.report_abuse_ui(&ctx, &p);
                 self.particle_editor_window(&ctx, &p);
                 self.object_export_window(&ctx, &p);
@@ -26033,17 +26454,19 @@ impl App {
                 // (the environment windows above, the Preferences in draw_options)
                 crate::frame_profile::step("env_windows", t);
                 self.draw_options(&ctx, &p, &mut a);
-                self.startup_windows.remember(&self.panels, &mut self.settings);
-                self.chat_ui.remember_layout(&mut self.settings);
-                self.settings.show_camera_controls = self.panels.camera_controls;
-                self.settings.show_movement_controls = self.panels.movement_controls;
-                self.settings.audio.stream_title_window = self.panels.stream_title;
-                self.settings.show_people = self.panels.people;
-                self.settings.people_tab = self.panels.people_tab;
-                self.settings.show_inventory = self.panels.inventory;
-                self.settings.show_appearance = self.panels.appearance;
-                self.settings.appearance_tab = u8::try_from(self.appearance_ui.tab).unwrap_or(0);
-                self.settings.show_ao = self.panels.ao;
+                if self.vr_chat.desktop_windows.is_none() {
+                    self.startup_windows.remember(&self.panels, &mut self.settings);
+                    self.chat_ui.remember_layout(&mut self.settings);
+                    self.settings.show_camera_controls = self.panels.camera_controls;
+                    self.settings.show_movement_controls = self.panels.movement_controls;
+                    self.settings.audio.stream_title_window = self.panels.stream_title;
+                    self.settings.show_people = self.panels.people;
+                    self.settings.people_tab = self.panels.people_tab;
+                    self.settings.show_inventory = self.panels.inventory;
+                    self.settings.show_appearance = self.panels.appearance;
+                    self.settings.appearance_tab = u8::try_from(self.appearance_ui.tab).unwrap_or(0);
+                    self.settings.show_ao = self.panels.ao;
+                }
                 // (the photo's time of day is its own layer, never saved)
                 let time_of_day = self.world.eep.session_time_of_day(self.panels.time_of_day);
                 if time_of_day != self.settings.time_of_day {
@@ -29843,7 +30266,10 @@ impl ApplicationHandler for App {
                 self.panels.chat = false;
                 self.panels.appearance = false;
                 self.panels.settings = false;
-                self.world.notifications.list.clear();
+                // A requested script dialog must survive HUD fixture setup.
+                if std::env::var_os("AURORA_DEMO_DIALOG").is_none() {
+                    self.world.notifications.list.clear();
+                }
                 crate::demo::hud::seed_inventory(&mut self.world);
                 self.world.hud_scales = crate::world::hud_scale::HudScales::load(
                     crate::settings::account_dir(&self.world.agent_id).join(crate::world::hud_scale::FILE),
@@ -29956,6 +30382,7 @@ impl ApplicationHandler for App {
     /// closed connection and every exit ended in a segmentation fault (before
     /// the browsers' private profiles were cleaned up).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.vr_chat.save_workspace();
         self.hide_windows_for_exit();
         // a password the user asked to forget leaves the store before the
         // process ends (a store waiting on its unlock dialog is not waited
@@ -30036,6 +30463,9 @@ impl ApplicationHandler for App {
         // the window of a lost device, on screen until its successor has
         // presented: its redraws and sizes are not the new renderer's
         if self.retired_window.as_ref().is_some_and(|w| w.id() == id) && !matches!(event, WindowEvent::CloseRequested) {
+            return;
+        }
+        if self.route_vr_panel_event(id, &event) {
             return;
         }
         // an item in hand between two windows: the press of the click that
@@ -30412,7 +30842,7 @@ impl ApplicationHandler for App {
                 // LLViewerWindow::handleFocusLost: the cursor shown and free
                 // again, also in mouselook (taken back with the focus)
                 self.release_cursor(true);
-                if self.temp_run.take().is_some() && !self.always_run {
+                if self.temp_run.take().is_some() && !self.always_run && !self.vr_run {
                     self.send(NetCommand::SetAlwaysRun(false));
                 }
             }
@@ -30920,6 +31350,28 @@ impl ApplicationHandler for App {
             let Some(crate::raw_mouse::Motion { delta, absolute }) = crate::raw_mouse::motion(delta) else {
                 return;
             };
+            if let Some(gfx) = &self.gfx {
+                self.vr_chat.engaged(
+                    &gfx.window,
+                    gfx.renderer.vr_focused() && !self.exit_prompt.open,
+                    gfx.renderer.vr_engaged(),
+                );
+                if self.vr_chat.apps_owned() {
+                    return;
+                }
+                if self.vr_chat.motion(
+                    delta,
+                    self.focused
+                        && gfx.renderer.vr_focused()
+                        && gfx.renderer.vr_engaged()
+                        && !self.exit_prompt.open
+                        && !self.right_drag
+                        && !self.numeric_drag.active(),
+                ) {
+                    self.last_input = Instant::now();
+                    return;
+                }
+            }
             // the warp to the centre that preceded a macOS lock
             // (cursor_hold.rs): dropped whatever would have taken it
             if !self.cursor_hold.take_motion() {
@@ -31001,6 +31453,14 @@ impl ApplicationHandler for App {
         self.attention_window();
         self.external_links();
         self.game_control_dispatch(event_loop);
+        if self
+            .gfx
+            .as_ref()
+            .is_some_and(|g| g.renderer.vr_engaged() && (self.occluded || self.window_hidden.minimized(&g.window).unwrap_or(false)))
+        {
+            self.frame(event_loop);
+            return;
+        }
         if self.gfx.as_ref().is_some_and(|g| !g.shown) {
             // Hidden windows may receive no RedrawRequested event. Keep
             // producing frames until a real presentation makes it visible,
@@ -31034,6 +31494,129 @@ fn wait_until(until: Instant) {
     }
     while Instant::now() < until {
         std::hint::spin_loop();
+    }
+}
+
+impl App {
+    /// Give the headset surface a chance before desktop input and world tools.
+    fn route_vr_panel_event(&mut self, id: WindowId, event: &WindowEvent) -> bool {
+        let Some(gfx) = self.gfx.as_ref().filter(|gfx| gfx.window.id() == id) else {
+            return false;
+        };
+        let window = gfx.window.clone();
+        let engaged = gfx.renderer.vr_engaged();
+        #[cfg(windows)]
+        if let WindowEvent::Focused(has_focus) = event
+            && (engaged || crate::cli::get().vr)
+        {
+            let phase = match self.screen {
+                Screen::Login => "login",
+                Screen::Loading { .. } => "loading",
+                Screen::World => "world",
+            };
+            log::info!(
+                "XR desktop focus: phase={phase} focused={has_focus} engaged={engaged} headset={} external={}",
+                gfx.renderer.vr_focused(),
+                self.vr_chat.apps_owned()
+            );
+        }
+        let focused = (self.focused || self.vr_chat.apps_owned()) && gfx.renderer.vr_focused() && !self.exit_prompt.open;
+        self.vr_chat
+            .engaged(&window, gfx.renderer.vr_focused() && !self.exit_prompt.open, engaged);
+        if matches!(event, WindowEvent::Focused(false)) {
+            if !self.vr_chat.apps_owned() {
+                self.vr_chat.focus_lost(&window);
+                #[cfg(windows)]
+                if engaged && self.vr_chat.native_workspace_enabled() && !self.exit_prompt.open {
+                    self.vr_chat.arm_keyboard_return(None);
+                }
+            }
+            return false;
+        }
+        if engaged && self.vr_chat.editing_physical() && matches!(event, WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }) {
+            return true;
+        }
+        if let WindowEvent::KeyboardInput {
+            event: key, is_synthetic, ..
+        } = event
+        {
+            if *is_synthetic && key.state == ElementState::Pressed {
+                return false;
+            }
+            if engaged && self.shift && key.physical_key == PhysicalKey::Code(KeyCode::F8) {
+                if key.state == ElementState::Pressed && !key.repeat {
+                    self.vr_chat.emergency(&window);
+                    self.down.clear();
+                    self.last_tap = None;
+                    window.request_redraw();
+                }
+                return true;
+            }
+            if engaged && key.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                if key.state == ElementState::Pressed && !key.repeat && self.exit_prompt.open {
+                    self.exit_prompt.key(egui::Key::Escape, egui::Modifiers::NONE);
+                    self.egui_ctx.request_repaint();
+                    return true;
+                }
+                if key.state == ElementState::Pressed && !key.repeat && self.vr_chat.cancel_physical() {
+                    return true;
+                }
+                if key.state == ElementState::Pressed && !key.repeat && self.vr_chat.dismiss_popup(&window) {
+                    return true;
+                }
+                if key.state == ElementState::Pressed && !key.repeat {
+                    self.vr_chat.release(&window);
+                    if let Some(gfx) = &self.gfx {
+                        gfx.renderer.set_vr_enabled(false);
+                        gfx.window.request_redraw();
+                    }
+                }
+                return true;
+            }
+            if engaged && focused && self.vr_chat.portal_key(key) {
+                return true;
+            }
+            if engaged && focused && self.vr_chat.toggle_key(key) {
+                if self.vr_chat.mode() == vr_input::Mode::Navigation {
+                    self.down.clear();
+                    self.last_tap = None;
+                    self.check_temp_run();
+                    self.gesture_state.manager.release(None);
+                    self.drop_clicks();
+                    self.on_left_release();
+                    self.right_drag = false;
+                    self.release_cursor(true);
+                }
+                self.vr_chat.switch(&window);
+                window.request_redraw();
+                return true;
+            }
+        }
+        #[cfg(target_os = "windows")]
+        let alt_text = if let WindowEvent::KeyboardInput { event, .. } = event {
+            self.vr_chat.alt_text(event)
+        } else {
+            None
+        };
+        #[cfg(not(target_os = "windows"))]
+        let alt_text = None;
+        if engaged && focused && self.vr_chat.auto_press(event) {
+            self.down.clear();
+            self.last_tap = None;
+            self.check_temp_run();
+            self.gesture_state.manager.release(None);
+            self.drop_clicks();
+            self.on_left_release();
+            self.right_drag = false;
+            self.release_cursor(true);
+            self.vr_chat.capture_mouse(&window);
+        }
+        if self.vr_chat.event(&window, event, alt_text) {
+            self.last_input = Instant::now();
+            window.request_redraw();
+            return true;
+        }
+        false
     }
 }
 

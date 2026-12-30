@@ -2,6 +2,41 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
+/// Startup capabilities are independent from the request to enter VR.
+#[derive(Clone, Copy)]
+pub enum VrFeature {
+    Panels,
+    Workspace,
+    Controllers,
+}
+
+impl VrFeature {
+    pub fn enabled(self) -> bool {
+        let key = match self {
+            Self::Panels => "AURORA_VR_NEARBY_CHAT",
+            Self::Workspace => "AURORA_VR_NATIVE_WORKSPACE",
+            Self::Controllers => "AURORA_VR_CONTROLLERS",
+        };
+        Self::resolve(std::env::var_os(key).as_deref(), cfg!(all(windows, feature = "vr-defaults")))
+    }
+
+    fn resolve(value: Option<&std::ffi::OsStr>, default: bool) -> bool {
+        value.map_or(default, |v| v == "1")
+    }
+}
+
+#[test]
+fn vr_startup_respects_overrides_without_requiring_a_launcher() {
+    use std::ffi::OsStr;
+    for default in [true, false] {
+        assert_eq!(VrFeature::resolve(None, default), default);
+        assert!(VrFeature::resolve(Some(OsStr::new("1")), default));
+        for off in ["0", "", "invalid"] {
+            assert!(!VrFeature::resolve(Some(OsStr::new(off)), default));
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VrState {
@@ -38,7 +73,56 @@ impl HeadPose {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpatialPose {
+    pub position: glam::Vec3,
+    pub rotation: glam::Quat,
+}
+impl SpatialPose {
+    pub fn compose(self, child: Self) -> Self {
+        Self {
+            position: self.position + self.rotation * child.position,
+            rotation: (self.rotation * child.rotation).normalize(),
+        }
+    }
+    pub fn inverse(self) -> Self {
+        let rotation = self.rotation.inverse();
+        Self {
+            position: rotation * -self.position,
+            rotation,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VrHand {
+    pub aim: Option<SpatialPose>,
+    pub grip: Option<SpatialPose>,
+    pub trigger: f32,
+    pub squeeze: f32,
+    pub stick: glam::Vec2,
+    pub thumb: bool,
+    pub primary: bool,
+    pub secondary: bool,
+    pub menu: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SpatialFrame {
+    pub tracking: crate::vr_portal::Tracking,
+    /// Predicted head transform in the same region frame as this pair of eyes.
+    pub world_from_head: glam::Mat4,
+    pub origin: Option<u64>,
+    pub revision: u64,
+    pub hands: [VrHand; 2],
+    /// Head in a fresh session-relative room frame. Hands are in head space.
+    pub head: SpatialPose,
+    pub sampled: std::time::Instant,
+    pub rebased: bool,
+}
+
 pub(crate) struct Control {
+    spatial: Mutex<Vec<SpatialFrame>>,
     wanted: AtomicBool,
     state: AtomicU8,
     focused: AtomicBool,
@@ -53,6 +137,7 @@ pub(crate) struct Control {
 impl Control {
     pub fn new(available: bool) -> Self {
         Self {
+            spatial: Mutex::default(),
             wanted: AtomicBool::new(false),
             focused: AtomicBool::new(false),
             head_pose: Mutex::new(None),
@@ -113,7 +198,24 @@ impl Control {
     pub fn focused(&self) -> bool {
         self.focused.load(Ordering::Acquire)
     }
+    pub fn take_spatial(&self) -> Vec<SpatialFrame> {
+        self.spatial.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+    }
+    pub fn push_spatial(&self, mut frame: SpatialFrame) {
+        if let Ok(mut queue) = self.spatial.lock() {
+            // Preserve short presses between viewer ticks. After a stall,
+            // cancel captures instead of replaying stale actions.
+            if queue.len() >= 32 || frame.rebased {
+                queue.clear();
+                frame.rebased = true;
+            }
+            queue.push(frame);
+        }
+    }
     pub fn set_focused(&self, focused: bool) {
+        if !focused {
+            self.take_spatial();
+        }
         self.focused.store(focused, Ordering::Release);
     }
     pub fn state(&self) -> VrState {
@@ -138,7 +240,7 @@ impl Control {
         if let Ok(mut head) = self.head_pose.try_lock() {
             *head = None;
         }
-        self.focused.store(false, Ordering::Release);
+        self.set_focused(false);
         self.state.store(
             if on {
                 VrState::Starting
@@ -161,7 +263,7 @@ impl Control {
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", test))]
     pub fn finish(&self, failed: bool) {
         self.wanted.store(false, Ordering::Release);
-        self.focused.store(false, Ordering::Release);
+        self.set_focused(false);
         if let Ok(mut head) = self.head_pose.try_lock() {
             *head = None;
         }
@@ -291,4 +393,35 @@ mod tests {
         assert!(!c.wanted());
         assert!(!c.request(true));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn vr_spatial_controller_queue_preserves_short_taps_and_clears_on_focus_loss() {
+    let control = Control::new(true);
+    let mut frame = SpatialFrame {
+        tracking: Default::default(),
+        world_from_head: glam::Mat4::IDENTITY,
+        origin: None,
+        revision: 0,
+        hands: Default::default(),
+        head: Default::default(),
+        sampled: std::time::Instant::now(),
+        rebased: false,
+    };
+    for t in [0., 1., 0.] {
+        frame.hands[1].trigger = t;
+        control.push_spatial(frame);
+    }
+    let samples = control.take_spatial();
+    assert_eq!(samples.iter().map(|f| f.hands[1].trigger).collect::<Vec<_>>(), vec![0., 1., 0.]);
+    control.push_spatial(frame);
+    control.set_focused(false);
+    assert!(control.take_spatial().is_empty());
+    for _ in 0..33 {
+        control.push_spatial(frame);
+    }
+    let samples = control.take_spatial();
+    assert_eq!(samples.len(), 1);
+    assert!(samples[0].rebased);
 }

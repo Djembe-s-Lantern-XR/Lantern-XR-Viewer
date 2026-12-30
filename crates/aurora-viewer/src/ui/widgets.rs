@@ -223,6 +223,34 @@ pub(crate) fn floater_edge_owner_at(ctx: &egui::Context, pos: egui::Pos2) -> Opt
     resize::owner_at(ctx, pos)
 }
 
+// A spatial trigger owns content, never an egui window's background or
+// resize handles. Keep egui drag-and-drop enabled for the child widgets.
+// The XR grip owns placement. A trigger is never synthesized for a
+// title drag. Only the topmost real floater on this host is eligible.
+pub(crate) fn xr_floater(ctx: &egui::Context, p: egui::Pos2) -> Option<(egui::Id, egui::Vec2)> {
+    let id = ctx.layer_id_at(p)?.id;
+    let title = ctx.data(|d| d.get_temp::<egui::Rect>(id.with("xr-title")))?;
+    let pos = egui::AreaState::load(ctx, id)?.left_top_pos();
+    title.contains(p).then_some((id, pos - p))
+}
+pub(crate) fn xr_position(ctx: &egui::Context, id: egui::Id, p: egui::Pos2) {
+    ctx.data_mut(|d| d.insert_temp(id.with(PLACE_POS), p));
+    ctx.request_repaint();
+}
+pub(crate) fn is_xr_host(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("xr-workspace"))).unwrap_or(false)
+}
+pub(crate) fn xr_workspace(ctx: &egui::Context, enabled: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("xr-workspace"), enabled));
+}
+pub(crate) fn set_controller_press(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("xr-content-press"), on));
+}
+fn controller_press(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("xr-content-press")))
+        .unwrap_or(false)
+}
+
 /// Any floater/bare window is moving or resizing, independently of drawing
 /// order. The move ID starts dragging only after the window's click tolerance,
 /// so pointer jitter, child controls and text selection keep their behavior.
@@ -1286,6 +1314,13 @@ impl<'a> Floater<'a> {
     /// `show` for every window: one copy, not one per body (`dyn_body`).
     fn show_dyn(mut self, ctx: &egui::Context, p: &Palette, open: &mut bool, body: &mut dyn FnMut(&mut egui::Ui)) {
         let window_id = egui::Id::unique(self.id);
+        if !self.headless
+            && !self.bar_glass
+            && (!self.silent || self.id.starts_with("build_"))
+            && crate::app::vr_chat::hosts::prepare(ctx, self.id, open, self.default_size.max(self.min_size))
+        {
+            return;
+        }
         super::layout::set_partial_outside(ctx, window_id, self.partial_outside);
         let role = if self.chat { HideKeep::Chat } else { HideKeep::None };
         // (stepped aside for this frame, unless minimised: `hide_this_frame`)
@@ -1299,7 +1334,7 @@ impl<'a> Floater<'a> {
         // covers nothing of the world. It is still counted with the hidden
         // ones (`window_hidden`, above): brought back inside meanwhile, it
         // is hidden with them and comes back with the interface.
-        let outside = self.goes_outside() && crate::outside::wanted(ctx, window_id);
+        let outside = crate::outside::is_xr(ctx, window_id) || self.goes_outside() && crate::outside::wanted(ctx, window_id);
         // (the photo mode, which draws some of the windows: `PhotoWindows`)
         let photo = photo_windows(ctx);
         let hidden = hidden || (photo == PhotoWindows::OutsideOnly && put_away(ctx, window_id, *open && !outside));
@@ -1489,7 +1524,8 @@ impl<'a> Floater<'a> {
         let restore_id = window_id.with("restore_size");
         let expanded = ctx.data_mut(|d| d.get_persisted::<Vec2>(expanded_id)).unwrap_or(self.default_size);
         let restore = ctx.data_mut(|d| d.remove_temp::<bool>(restore_id)).unwrap_or(false) || (reset && self.resizable);
-        let resizable = self.resizable && !minimized;
+        let controller = controller_press(ctx);
+        let resizable = self.resizable && !minimized && !controller;
         // The windows live between the bars (`layout::work_area`): none
         // opens larger than that room, nor outside it.
         let work = super::layout::work_area(ctx);
@@ -1538,6 +1574,7 @@ impl<'a> Floater<'a> {
         // Our handles clamp both geometry and position at the minimum, while
         // Window retains its normal movement and persisted layout.
         let mut w = egui::Window::new(&self.title)
+            .movable(!controller)
             .id(window_id)
             .order(self.order)
             .title_bar(false)
@@ -1700,6 +1737,22 @@ impl<'a> Floater<'a> {
                 w.fixed_size(rect.size())
             };
             asked = Some(rect.min);
+        }
+        if ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("xr-workspace"))).unwrap_or(false) && slot.limits.is_none() {
+            let room = room.intersect(ctx.content_rect().shrink(4.));
+            if room.is_positive() {
+                w = w.constrain_to(room);
+                let at = egui::AreaState::load(ctx, window_id);
+                let extent = at.as_ref().and_then(|s| s.size).unwrap_or(size).min(room.size());
+                let p = asked.or_else(|| at.map(|a| a.left_top_pos())).unwrap_or(self.default_pos);
+                let safe = egui::pos2(
+                    p.x.clamp(room.left(), (room.right() - extent.x).max(room.left())),
+                    p.y.clamp(room.top(), (room.bottom() - extent.y).max(room.top())),
+                );
+                if safe != p || asked.is_some() {
+                    asked = Some(safe)
+                }
+            }
         }
         // Whatever places the window, its title bar stays in reach: egui
         // lets a window larger than its limits slide out of them by what it
@@ -1960,6 +2013,9 @@ impl<'a> Floater<'a> {
                 ui.painter().hline(header.rect.x_range(), header.rect.bottom(), divider_stroke(p));
             }
             title_rect.max.x = buttons_left;
+            if ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("xr-workspace"))).unwrap_or(false) {
+                ctx.data_mut(|d| d.insert_temp(window_id.with("xr-title"), title_rect));
+            }
             // Keep the title buttons outside the double-click target; Window
             // still owns dragging the bar, including when it is minimized.
             // While renaming, do not place the title-bar's invisible click
@@ -2067,7 +2123,9 @@ impl<'a> Floater<'a> {
             }
         });
         if let Some(response) = response {
-            window_click_tolerance(&response.response);
+            if !controller {
+                window_click_tolerance(&response.response);
+            }
             let (pointer, viewport) = ctx.input(|input| (input.pointer.interact_pos(), input.viewport_rect()));
             let can_tear_off = tearoff_origin.is_some() && slot.limits.is_none();
             // a drag that keeps the window inside keeps the cursor inside too
@@ -2245,7 +2303,9 @@ impl<'a> Floater<'a> {
             );
             return;
         }
-        crate::outside::seen(ctx, window_id);
+        if !crate::outside::is_xr(ctx, window_id) {
+            crate::outside::seen(ctx, window_id);
+        }
         // An expand asked for (`expand_floater`: its toolbar button, a tab
         // that shows in its full form) is taken here as inside: the compact
         // view gives way to the full one, and nothing is left pending
@@ -2315,7 +2375,10 @@ impl<'a> Floater<'a> {
                 }
             });
             let size = Vec2::new(own, whole.height());
-            ui.ctx().data_mut(|d| d.insert_persisted(window_id.with(OUTSIDE_SIZE), size));
+            // The VR resolution is not a desktop resize request.
+            if !crate::outside::is_xr(ui.ctx(), window_id) {
+                ui.ctx().data_mut(|d| d.insert_persisted(window_id.with(OUTSIDE_SIZE), size));
+            }
             // what follows the pointer during a drag, as the viewer's pass
             // draws it in its own window (`App::inventory_drag_input`)
             super::inventory::drag::badge(ui.ctx(), p);
@@ -2955,7 +3018,7 @@ const STAYS_INSIDE: &[&str] = &[super::dev_toolbox::WINDOW];
 
 /// The window `id` is drawn in its window outside the viewer's.
 pub(crate) fn floater_outside(ctx: &egui::Context, window_id: egui::Id) -> bool {
-    crate::outside::wanted(ctx, window_id) && crate::outside::native(ctx, window_id)
+    (crate::outside::wanted(ctx, window_id) || crate::outside::is_xr(ctx, window_id)) && crate::outside::native(ctx, window_id)
 }
 
 /// The size the window `id` was last drawn at, in the viewer's window or
@@ -3004,6 +3067,7 @@ pub(crate) fn bare_window(
     if window_hidden(ctx, window_id, true, role) {
         return;
     }
+    let locked = locked || controller_press(ctx);
     let drag = if locked {
         None
     } else {
@@ -3316,7 +3380,7 @@ pub(crate) fn toolstrip<R>(
     let mut area = egui::Area::new(window_id)
         .order(egui::Order::Middle)
         .fade_in(false)
-        .movable(true)
+        .movable(!controller_press(ctx))
         .default_pos(super::bar_scale::local_pos(ctx, pos))
         .constrain_to(super::bar_scale::to_local(
             ctx,
@@ -3554,6 +3618,7 @@ pub fn floater_holds_keyboard(ctx: &egui::Context, id: &str) -> bool {
 /// Bring the floater `id` to the front, expanding it when it is minimized
 /// (LLFloater::setVisibleAndFrontmost).
 pub fn bring_floater_front(ctx: &egui::Context, id: &str) {
+    crate::app::vr_chat::hosts::raise(ctx, egui::Id::unique(id));
     if crate::outside::native(ctx, egui::Id::unique(id)) {
         crate::outside::raise(ctx, egui::Id::unique(id));
     } else if floater_minimized(ctx, id) {
@@ -4116,7 +4181,20 @@ pub(crate) fn title_bar_sample(ui: &mut egui::Ui, p: &Palette, choices: &title_b
     });
 }
 
+pub(crate) fn vr_close_button(p: &Palette, height: f32) -> egui::Button<'static> {
+    egui::Button::new(egui::RichText::new("\u{d7}").strong().size(height * 0.70).color(p.navy))
+        .fill(p.danger)
+        .min_size(egui::vec2(44., height))
+}
+
 fn title_button(ui: &mut egui::Ui, p: &Palette, icon: &str) -> egui::Response {
+    if icon == "x"
+        && ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("vr-active")).unwrap_or_default())
+    {
+        return ui.add(vr_close_button(p, TITLE_ROW_MIN));
+    }
     title_button_sized(ui, p, icon, Vec2::splat(16.0))
 }
 

@@ -25,6 +25,8 @@ use glam::{Quat, Vec3};
 pub struct Painter3d<'a> {
     pub painter: egui::Painter,
     pub cam: &'a Cam,
+    pub(super) stereo: Option<&'a std::cell::RefCell<Vec<[f32; 7]>>>,
+    pub(super) origin: Vec3,
     /// Colors of the theme: handles take them like a window does; the guides
     /// stay white (`GRIDLINE`).
     pub pal: Palette,
@@ -79,16 +81,36 @@ impl<'a> Painter3d<'a> {
             painter,
             cam,
             pal,
+            stereo: None,
+            origin: Vec3::ZERO,
             tris: Vec::new(),
         }
     }
 
+    fn emit(&self, points: [Vec3; 3], color: Color32) {
+        if let Some(out) = self.stereo
+            && points.iter().all(|p| p.is_finite())
+        {
+            let [r, g, b, a] = color.to_srgba_unmultiplied().map(|v| v as f32 / 255.);
+            out.borrow_mut().extend(points.map(|p| {
+                let p = p + self.origin;
+                [p.x, p.y, p.z, r, g, b, a]
+            }));
+        }
+    }
     fn clip_segment(&self, a: Vec3, b: Vec3) -> Option<(Pos2, Pos2)> {
         let [ca, cb] = aurora_render::clip_world_line(self.cam.clip(a), self.cam.clip(b))?;
         Some((self.cam.clip_to_screen(ca), self.cam.clip_to_screen(cb)))
     }
 
     pub fn line(&self, a: Vec3, b: Vec3, color: Color32, width: f32) {
+        if self.stereo.is_some() {
+            let mid = (a + b) * 0.5;
+            let half = (b - a).cross(self.cam.eye - mid).normalize_or_zero() * self.cam.meters_for_pixels(mid, width * 0.5);
+            self.emit([a - half, b - half, b + half], color);
+            self.emit([b + half, a + half, a - half], color);
+            return;
+        }
         if let Some((pa, pb)) = self.clip_segment(a, b) {
             self.painter.line_segment([pa, pb], Stroke::new(width, color));
         }
@@ -123,6 +145,11 @@ impl<'a> Painter3d<'a> {
     /// Line over a darker, wider one: a pale handle stays readable in front
     /// of a bright sky or a white wall.
     pub fn line_cased(&self, a: Vec3, b: Vec3, color: Color32, width: f32) {
+        if self.stereo.is_some() {
+            self.line(a, b, fade(self.pal.navy, 0.5), width + 2.);
+            self.line(a, b, color, width);
+            return;
+        }
         if let Some((pa, pb)) = self.clip_segment(a, b) {
             let casing = fade(self.pal.navy, 0.35 * color.a() as f32 / 255.0);
             self.painter.line_segment([pa, pb], Stroke::new(width + 2.0, casing));
@@ -140,6 +167,10 @@ impl<'a> Painter3d<'a> {
     /// One triangle in its own color, without shading: the marks of the
     /// theme are flat.
     pub fn tri_plain(&mut self, a: Vec3, b: Vec3, c: Vec3, color: Color32) {
+        if self.stereo.is_some() {
+            self.emit([a, b, c], color);
+            return;
+        }
         let (ca, cb, cc) = (self.cam.clip(a), self.cam.clip(b), self.cam.clip(c));
         if ca.w < WORLD_OVERLAY_NEAR_W || cb.w < WORLD_OVERLAY_NEAR_W || cc.w < WORLD_OVERLAY_NEAR_W {
             return;
@@ -180,6 +211,16 @@ impl<'a> Painter3d<'a> {
     /// A square of `size` pixels facing the screen, centered on a world
     /// point: a stretch handle.
     pub fn square(&self, center: Vec3, size: f32, fill: Color32, outline: Stroke) {
+        if self.stereo.is_some() {
+            for (width, color) in [(size + 2. * outline.width, outline.color), (size, fill)] {
+                let half = self.cam.meters_for_pixels(center, width * 0.5);
+                let a = self.cam.left * half;
+                let b = self.cam.up * half;
+                self.emit([center - a - b, center + a - b, center + a + b], color);
+                self.emit([center + a + b, center - a + b, center - a - b], color);
+            }
+            return;
+        }
         let Some(s) = self.cam.project(center) else {
             return;
         };

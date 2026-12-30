@@ -2133,6 +2133,9 @@ impl Renderer {
     pub fn vr_runtime_lost(&self) -> bool {
         self.vr.runtime_lost()
     }
+    pub fn take_vr_input(&self) -> Vec<crate::SpatialFrame> {
+        self.vr.take_spatial()
+    }
     pub fn vr_focused(&self) -> bool {
         self.vr.focused()
     }

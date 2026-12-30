@@ -34,6 +34,7 @@ mod dlss_install;
 // `crash/report.rs`): to bring it back, uncomment every line marked "Bug
 // report form (disabled, see main.rs)".
 // mod bug_report;
+mod branding;
 mod build;
 mod cache;
 mod cache_key;
@@ -230,6 +231,7 @@ fn main() -> anyhow::Result<()> {
     // without a window: before the crash watcher, the logs and the link
     // hand-off
     if cli::get().uninstall {
+        anyhow::ensure!(!aurora_version::PERSONAL_BUILD, "Remove the portable beta folder manually");
         std::process::exit(uninstall::command_line());
     }
     anyhow::ensure!(

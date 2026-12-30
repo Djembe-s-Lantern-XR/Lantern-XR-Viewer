@@ -924,6 +924,63 @@ pub fn show(
         floater.show(ctx, p, &mut open, |ui| {
             common::typography(ui);
             // (in the window's own pass: outside the viewer's, it is another window)
+            if tool.manip.xr_visible && tool.tool == Tool::Edit {
+                ui.horizontal_wrapped(|ui| {
+                    if tool.edit_mode == EditMode::Move {
+                        let style = if s.xr_center_carry {
+                            widgets::ActionKind::Primary
+                        } else {
+                            widgets::ActionKind::SoftAccent
+                        };
+                        if widgets::action_button_if(
+                            ui,
+                            p,
+                            "arrows-move",
+                            aurora_i18n::tr!("lx-carry"),
+                            style,
+                            egui::vec2(112., 36.),
+                            tool.manip.drag.is_none(),
+                        )
+                        .on_hover_text(aurora_i18n::tr!("lx-carry-guide"))
+                        .clicked()
+                        {
+                            s.xr_center_carry = !s.xr_center_carry;
+                        }
+                        if s.xr_center_carry {
+                            widgets::checkbox(ui, p, &mut tool.manip.lock_height, aurora_i18n::tr!("lx-lock-height"));
+                        }
+                    }
+                    if tool.manip.drag.is_none()
+                        && widgets::action_button_if(
+                            ui,
+                            p,
+                            "arrow-back-up",
+                            aurora_i18n::tr!("build-compact-undo"),
+                            widgets::ActionKind::Flat,
+                            egui::vec2(104., 36.),
+                            tool.can_undo(world, false),
+                        )
+                        .on_hover_text(aurora_i18n::tr!("lx-stick-undo"))
+                        .clicked()
+                    {
+                        tool.undo(world, false);
+                    }
+                    if tool.manip.drag.as_ref().is_some_and(|d| d.xr.is_some()) {
+                        tool.manip.cancel_xr |= widgets::action_button(
+                            ui,
+                            p,
+                            "",
+                            aurora_i18n::tr!("common-cancel"),
+                            widgets::ActionKind::Flat,
+                            egui::vec2(88.0, 28.0),
+                        )
+                        .clicked();
+                        if tool.manip.drag.as_ref().is_some_and(|d| d.has_grip()) {
+                            ui.label(aurora_i18n::tr!("lx-grip-cancel"));
+                        }
+                    }
+                });
+            }
             widgets::copied_feedback(ui.ctx(), p, uuid_feedback, window_rect(ui.ctx()));
             if s.legacy_window {
                 legacy_toggle_sections = legacy::body(ui, p, tool, world, s, mods, env);

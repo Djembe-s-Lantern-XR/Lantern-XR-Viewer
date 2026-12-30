@@ -418,6 +418,22 @@ fn prepare_notecard(
     })
 }
 
+fn xr_rez_plan(
+    world: &World,
+    id: Uuid,
+    eye: Vec3,
+    surface: (Vec3, Option<usize>),
+    under_land: bool,
+) -> Option<(InventoryDrop, Option<Uuid>)> {
+    let drop = prepare(world, id, eye, surface, false, false, under_land).ok()?;
+    let BuildCmd::RezInventory(rez) = &drop.command else { return None };
+    if world.inventory.in_folder_type(rez.item.id, 14) {
+        return None;
+    }
+    let moving = drop.consume;
+    Some((drop, moving))
+}
+
 impl App {
     /// Run inside the UI pass, after all windows: egui clears released cargo
     /// at end-pass. Wants-pointer stays true during a drag from a widget;
@@ -919,6 +935,36 @@ impl App {
         Some(avatar)
     }
 
+    /// Keep XR's explicit surface and permission checks. The normal rez
+    /// planner owns the copy versus move decision, including linked items.
+    pub(super) fn xr_landmark(&self, id: Uuid, surface: (Vec3, Option<usize>)) -> Option<bool> {
+        let world = &self.world;
+        let item = super::portals::landmark::cargo(&world.inventory, id)?;
+        Some(
+            !item.asset_id.is_nil()
+                && world.rlva_can_rez(None)
+                && surface.1.is_none_or(|n| support_allowed(world, n, item, true).is_ok())
+                && portal_support(world, surface).is_ok(),
+        )
+    }
+    pub(super) fn xr_inventory_drop(
+        &mut self,
+        id: Uuid,
+        ray: (Vec3, Vec3),
+        surface: (Vec3, Option<usize>),
+    ) -> Option<(InventoryDrop, Option<Uuid>)> {
+        let (handle, offset) = region_at(&self.world, surface.0).ok()?;
+        if Some(handle) != self.world.main_region
+            || !self.world.rlva_can_rez(None)
+            || !self.world.rlva_can_designate_land()
+            || surface.1.is_some_and(|idx| !self.world.rlva_can_designate(idx, Some(surface.0)))
+            || self.build_right_at(surface.0 - offset) != crate::world::land::BuildRight::Allowed
+        {
+            return None;
+        }
+        xr_rez_plan(&self.world, id, ray.0, surface, self.settings.build.rez_under_land_group)
+    }
+
     pub(super) fn apply_inventory_drop(&mut self, drop: InventoryDrop) {
         // LLToolDragAndDrop::dropObject: its own test, before the rez sound,
         // for the drops whose cursor did not refuse them.
@@ -1007,6 +1053,24 @@ mod tests {
         *rez
     }
 
+    #[test]
+    fn vr_rez_moves_only_the_original_no_copy_item_and_keeps_copyable_items() {
+        let mut w = world();
+        let point = Vec3::new(140., 130., 32.);
+        let eye = point + Vec3::Z * 4.;
+        for target in [None, Some(object(&w))] {
+            for (id, moving) in [(item(8100), false), (item(8109), true)] {
+                let (plan, consumes) = xr_rez_plan(&w, id, eye, (point, target), true).unwrap();
+                assert_eq!(consumes, moving.then_some(id));
+                assert_eq!(rez(plan).remove, moving);
+                assert!(w.inventory.items.contains_key(&id), "preview must be inert");
+            }
+        }
+        let trash = rules::system(&w.inventory, 14).unwrap();
+        w.inventory.items.get_mut(&item(8109)).unwrap().parent = trash;
+        assert!(xr_rez_plan(&w, item(8109), eye, (point, None), true).is_none());
+        assert!(xr_rez_plan(&w, item(8100), eye, (Vec3::NAN, None), true).is_none());
+    }
     #[test]
     fn copy_and_nocopy_land_and_trash_object_rules() {
         let mut w = world();

@@ -10,13 +10,13 @@ use crossbeam_channel::{Receiver, Sender};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
-const API: &str = "https://api.github.com/repos/Aurora-Viewer/Aurora-Viewer/issues";
-pub const ISSUES: &str = "https://github.com/Aurora-Viewer/Aurora-Viewer/issues";
+const API: &str = "https://api.github.com/repos/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues";
+pub const ISSUES: &str = "https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues";
 pub const VERIFY: &str = "https://github.com/login/device";
 const TOKEN: &str = "https://github.com/login/oauth/access_token";
 // Public identifier of the project's GitHub App (Device Flow enabled).
 const CLIENT_ID: &str = "Iv23liT7PLWClMLztI1W";
-const SERVICE: &str = "Aurora Viewer GitHub";
+const SERVICE: &str = "Lantern XR Public Beta GitHub";
 const ACCOUNT: &str = "crash-reports";
 /// The credential store's entry of the authorization (service, account),
 /// for the removal from this computer (`uninstall.rs`).
@@ -158,7 +158,7 @@ pub struct Session {
 impl Session {
     pub fn new(demo: bool) -> Self {
         Self {
-            authorization: if demo { None } else { load() },
+            authorization: if demo || aurora_version::PERSONAL_BUILD { None } else { load() },
             rx: None,
             cancel: None,
             user_code: None,
@@ -227,6 +227,9 @@ impl Session {
     }
 
     pub fn authorize(&mut self) {
+        if aurora_version::PERSONAL_BUILD && !self.demo {
+            return;
+        }
         if self.rx.is_some() {
             return;
         }
@@ -270,6 +273,9 @@ impl Session {
     /// Creates the issue. Never retried automatically: a lost reply can
     /// mean the issue exists.
     pub fn send(&mut self, title: String, body: String) {
+        if aurora_version::PERSONAL_BUILD && !self.demo {
+            return;
+        }
         if self.rx.is_some() || self.created.is_some() {
             return;
         }

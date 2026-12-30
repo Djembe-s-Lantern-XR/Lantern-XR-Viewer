@@ -1349,7 +1349,7 @@ pub struct Scene {
     /// Our own HUD objects with a geometry, in index order, as
     /// `build_huds` found them for the HUD view of the frame: what a HUD
     /// pick looks at.
-    hud_own: Vec<usize>,
+    pub(crate) hud_own: Vec<usize>,
     /// Exact picking tests done since the hover search last took them
     /// (profile).
     exact_tests: hover::ExactTests,
@@ -1676,6 +1676,9 @@ pub struct Scene {
     attachment_poses: Vec<Vec<Mat4>>,
     /// The skeleton owners visited by `update_poses`, same.
     pose_owners: Vec<(Uuid, u32)>,
+    pose_heights: Vec<(Uuid, f32)>,
+    pose_slots_scratch: Vec<(Uuid, usize)>,
+    pose_support_scratch: Vec<usize>,
     /// Skin bindings uploaded to the GPU: the default skeleton first (system
     /// avatar), then each rigged mesh (by asset id).
     skin_binds: skin_binds::SkinBinds,
@@ -2807,6 +2810,9 @@ impl Scene {
             pose_work: Vec::new(),
             attachment_poses: Vec::new(),
             pose_owners: Vec::new(),
+            pose_heights: Vec::new(),
+            pose_slots_scratch: Vec::new(),
+            pose_support_scratch: Vec::new(),
             skin_binds: Default::default(),
             auto_hover: Default::default(),
             remote_soles: Default::default(),
@@ -8500,8 +8506,10 @@ impl Scene {
         let rig = self.avatar_lib.rig.clone();
         // gather work: (slot, anims)
         let mut work = std::mem::take(&mut self.pose_work);
-        let mut shape_dz: Vec<(Uuid, f32)> = Vec::new();
-        let mut posed: Vec<(Uuid, usize)> = Vec::new();
+        use aurora_render::xr_metrics as profile;
+        let gather = profile::mark();
+        let mut shape_dz = std::mem::take(&mut self.pose_heights);
+        let mut posed = std::mem::take(&mut self.pose_slots_scratch);
         // Only a held impostor without a cached skeleton needs an
         // exception when retaining poses by the owners with a height.
         let mut held_without_shape = Vec::new();
@@ -8754,13 +8762,20 @@ impl Scene {
         }
         self.pose_owners = owners;
         self.stats.posed = work.len();
-        let grounded: Vec<usize> = work
-            .iter()
-            // a ground sit without foot placement casts from its own sit frame
-            .filter(|w| w.1.support_frame().is_some())
-            .filter_map(|w| world.objects.index_of_uuid(&w.3))
-            .collect();
+        profile::lap(&profile::OWNER_US, gather);
+        let feet = profile::mark();
+        let mut grounded = std::mem::take(&mut self.pose_support_scratch);
+        grounded.extend(
+            work.iter()
+                // a ground sit without foot placement casts from its own sit frame
+                .filter(|w| w.1.support_frame().is_some())
+                .filter_map(|w| world.objects.index_of_uuid(&w.3)),
+        );
         self.update_foot_support(world, &grounded, now);
+        grounded.clear();
+        self.pose_support_scratch = grounded;
+        profile::lap(&profile::SUPPORT_US, feet);
+        let evaluation = profile::mark();
         // Keep the scene available for read-only support traces on pose workers.
         let mut pal = std::mem::take(&mut self.palettes);
         let mut chunks: Vec<Option<&mut [[[f32; 4]; 4]]>> = pal.chunks_mut(anim::PALETTE_JOINTS).map(Some).collect();
@@ -8847,6 +8862,8 @@ impl Scene {
                 );
             },
         );
+        profile::lap(&profile::EVAL_US, evaluation);
+        let attach = profile::mark();
         drop(jobs);
         drop(chunks);
         self.palettes = pal;
@@ -8870,7 +8887,8 @@ impl Scene {
         self.object_signals.retain(|id, _| slots.contains_key(id));
         // joint matrices for the attachments (rest -> posed, skeleton space)
         world.avatar_shape_dz.clear();
-        world.avatar_shape_dz.extend(shape_dz);
+        world.avatar_shape_dz.extend(shape_dz.drain(..));
+        self.pose_heights = shape_dz;
         // Every newly posed owner has a height. Only a held impostor
         // without a cached skeleton can have a pose without one.
         world
@@ -8887,7 +8905,7 @@ impl Scene {
         // wear, which need their owner's place in this frame
         self.posed_slots.clear();
         self.posed_slots.extend(posed.iter().map(|p| p.1));
-        for ((owner, slot), matrices) in posed.into_iter().zip(&mut next) {
+        for ((owner, slot), matrices) in posed.drain(..).zip(&mut next) {
             if matrices.is_empty() && !rig.default_world_inv.is_empty() {
                 continue;
             }
@@ -8911,6 +8929,8 @@ impl Scene {
             next.truncate(residents);
         }
         self.attachment_poses = next;
+        self.pose_slots_scratch = posed;
+        profile::lap(&profile::BIND_US, attach);
         completed
     }
 }

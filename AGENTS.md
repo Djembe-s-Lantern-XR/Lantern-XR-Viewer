@@ -30,6 +30,10 @@ else's work.
 
 ## 1. Absolute rules
 
+Lantern XR distribution work must stay separate from upstream contributions. Before a Windows viewer or graphics run use beta/Check-Idle.ps1 on the interactive desktop. Defer it while another viewer is active. Never close an owner's session. Use disposable offline profiles. Keep account data, credentials, logs and personal configurations out of the repository and archives. Publication, invitations, contact and pull requests require the owner's approval.
+
+For maintainer updates, including packaging and documentation, review new or changed local rehearsal metrics before work and before handoff under the private maintenance policy. Compare similar prior workloads, document significant outliers and untested hardware privately, and never upload the reports or start recording automatically.
+
 1. **Never connect to a Second Life grid** (AGNI, Aditi or any other) and
    **never handle credentials**: you do not type, read, store or transmit any
    user name, password, token or key. You may launch the viewer for the

@@ -40,7 +40,26 @@ pub(crate) struct Mirror {
     bindings: Vec<(wgpu::Texture, wgpu::BindGroup)>,
     config: wgpu::SurfaceConfiguration,
     swapchain: Swapchain,
+    blank: bool,
     last: Option<Instant>,
+}
+fn clear_eye(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+    let view = texture.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("VR mirror off"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    }));
+    queue.submit([encoder.finish()]);
 }
 impl Mirror {
     pub fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, modes: &[wgpu::PresentMode]) -> Self {
@@ -107,6 +126,7 @@ struct Vertex { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
             bindings: Vec::new(),
             config,
             swapchain: Swapchain::default(),
+            blank: false,
             last: None,
         }
     }
@@ -133,14 +153,19 @@ struct Vertex { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         surface: &wgpu::Surface<'_>,
-        source: &wgpu::Texture,
+        source: Option<&wgpu::Texture>,
         size: (u32, u32),
         egui: &mut egui_wgpu::Renderer,
         ui: Option<&crate::ui_frame::UiFrame>,
         lost: &crate::device_lost::DeviceLost,
     ) -> bool {
         let (width, height) = size;
-        if width == 0 || height == 0 || self.last.is_some_and(|t| t.elapsed() < Duration::from_secs_f64(1.0 / 30.0)) {
+        // Clear once per swapchain/resize. Then skip acquire, bind, draw,
+        // submission and presentation while the desktop mirror is disabled.
+        if source.is_none() && self.blank && self.swapchain.ready && (self.config.width, self.config.height) == size {
+            return false;
+        }
+        if width == 0 || height == 0 || source.is_some() && self.last.is_some_and(|t| t.elapsed() < Duration::from_secs_f64(1.0 / 30.0)) {
             return false;
         }
         self.last = Some(Instant::now());
@@ -159,6 +184,13 @@ struct Vertex { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
                 }
                 return false;
             }
+        };
+        self.blank = source.is_none();
+        let Some(source) = source else {
+            clear_eye(device, queue, &target.texture);
+            crate::present_apart::show(queue, target);
+            crate::xr_metrics::CLEAR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return true;
         };
         let slot = self.bindings.iter().position(|(texture, _)| texture == source).unwrap_or_else(|| {
             let view = source.create_view(&Default::default());
@@ -247,6 +279,7 @@ struct Vertex { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
         commands.push(encoder.finish());
         queue.submit(commands);
         crate::present_apart::show(queue, target);
+        crate::xr_metrics::EYE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         true
     }
 }
@@ -411,6 +444,57 @@ impl HeadsetGrade {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vr_mirror_disabling_replaces_previous_pixels() {
+        let _gpu = crate::test_gpu::lock();
+        let instance = wgpu::Instance::default();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let size = wgpu::Extent3d {
+            width: 64,
+            height: 1,
+            depth_or_array_layers: 1,
+        };
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(256),
+            rows_per_image: None,
+        };
+        queue.write_texture(tex.as_image_copy(), &[255; 256], layout, size);
+        super::clear_eye(&device, &queue, &tex);
+        let read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: crate::readback::readback_size(256),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &read, layout }, size);
+        queue.submit([encoder.finish()]);
+        read.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(
+            read.get_mapped_range(..)
+                .unwrap()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| *px == [0, 0, 0, 255])
+        );
+    }
 
     #[test]
     fn the_mode_reported_is_the_one_the_swapchain_has() {

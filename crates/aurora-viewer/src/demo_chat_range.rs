@@ -51,7 +51,7 @@ const ROUNDS: usize = 5;
 
 /// The `n`th line of the scenario, said around `me` (region-local in the
 /// demo region).
-fn line(n: usize, me: Vec3) -> NetEvent {
+pub(crate) fn line(n: usize, me: Vec3) -> NetEvent {
     use aurora_i18n::tr;
     let (from, name, text, source_type, chat_type, offset) = match n % ROUND {
         0 => (

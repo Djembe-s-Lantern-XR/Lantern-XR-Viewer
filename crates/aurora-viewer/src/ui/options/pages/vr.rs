@@ -4,6 +4,29 @@ use crate::ui::widgets::ChoiceList as _;
 use aurora_i18n::tr;
 
 pub fn page(cx: &mut Cx) {
+    cx.vr_workspace();
+    if cx.ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+        let s = &cx.s;
+        let eye = s
+            .camera
+            .vr
+            .resolution
+            .or(cx.st.vr_default_resolution)
+            .map(|[x, y]| format!("{x} × {y}"))
+            .unwrap_or_else(|| "—".into());
+        cx.note(&format!(
+            "{}  {:.0} m  ·  {}  {}  ·  LOD  {:.2}  ·  {}  {}  ·  {}",
+            tr!("common-draw-distance"),
+            s.draw_distance,
+            tr!("bug-max-avatars"),
+            s.max_avatars,
+            s.lod_factor,
+            tr!("ui-options-shadow-quality"),
+            if s.shadows { s.shadow_quality } else { 0 },
+            eye
+        ));
+        cx.note(tr!("lx-eye-limits"));
+    }
     let p = cx.p;
     cx.group(tr!("vr-preferences-title"), |cx| {
         cx.row(

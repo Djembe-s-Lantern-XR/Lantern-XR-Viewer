@@ -71,7 +71,7 @@ fn packaged_command(command: &str) -> Option<String> {
 
 /// Whether this system lets Aurora register itself.
 pub fn supported() -> bool {
-    cfg!(any(windows, target_os = "linux"))
+    !aurora_version::PERSONAL_BUILD && cfg!(any(windows, target_os = "linux"))
 }
 
 #[cfg(any(windows, target_os = "linux"))]

@@ -172,7 +172,9 @@ pub(super) fn world_menu(target: &Target, f: &Facts, point: Vec3) -> Vec<Entry> 
     }
     match target {
         Target::Object { key, full_id, offset } => object_menu(&mut entries, f, *key, *full_id, *offset, point),
-        Target::Attachment { key } => attachment_self_menu(&mut entries, f, *key),
+        Target::Attachment { key } => {
+            attachment_self_menu(&mut entries, f, *key);
+        }
         Target::Avatar { id, own: true, .. } => self_menu(&mut entries, f, *id),
         Target::Avatar {
             id,

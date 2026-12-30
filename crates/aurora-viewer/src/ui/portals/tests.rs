@@ -13,7 +13,7 @@ fn frame(ctx: &egui::Context, panel: &mut PortalUi, world: &World, events: Vec<e
         },
         |ui| {
             super::super::close_key::begin(ui.ctx());
-            actions = panel.show(ui.ctx(), &crate::theme::Theme::default().palette(), world);
+            actions = panel.show(ui.ctx(), &crate::theme::Theme::default().palette(), world, None);
         },
     );
     output.textures_delta.clear();

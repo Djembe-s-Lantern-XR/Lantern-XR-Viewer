@@ -14,6 +14,7 @@ impl App {
         ctx: &egui::Context,
         p: &Palette,
         contents_actions: &mut Vec<ui::object_actions::ContentsAction>,
+        stereo: bool,
     ) {
         let mods = crate::build::Mods {
             shift: self.shift,
@@ -21,7 +22,13 @@ impl App {
             alt: self.alt,
         };
         self.build_shortcuts(ctx, contents_actions);
-        self.build.draw_overlay(ctx, p, &self.world, &self.settings.build, mods);
+        if stereo && self.vr_chat.native_workspace_enabled() {
+            if let Some(cam) = self.vr_chat.handle_camera() {
+                self.vr_chat.edit_mesh = self.build.stereo_handles(ctx, p, &self.world, &self.settings.build, mods, cam);
+            }
+        } else {
+            self.build.draw_overlay(ctx, p, &self.world, &self.settings.build, mods);
+        }
         self.build.draw_probe_volumes(ctx, p, &self.world, &self.settings.build);
         // (read before `env` borrows the media)
         let pipette_press = self.left_down && (self.texture_pipette() || self.color_pipette());
@@ -49,6 +56,14 @@ impl App {
         };
         if crate::build::ui::show(ctx, p, &mut self.build, &mut self.world, &mut self.settings.build, mods, &mut env) {
             self.settings.save();
+        }
+        if self.demo
+            && self.build.open
+            && self.build.main_open
+            && self.frame_count.is_multiple_of(120)
+            && std::env::var_os("AURORA_DEMO_XR_MENU_CHECK").is_some()
+        {
+            log::info!("XR fixture: build tools drawn, workspace ready={}", self.vr_chat.tools_visible());
         }
         self.settings.world_overlays.land_owners = self.settings.build.show_parcel_owners;
     }

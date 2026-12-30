@@ -2053,9 +2053,7 @@ pub(super) fn main_menus(ui: &mut egui::Ui, p: &Palette, panels: &mut Panels, st
         menu::identified(ui, "grid_status", |ui| {
             flip_window(ui, p, tower, grid_status, super::grid_status::WINDOW, &mut panels.grid_status)
         });
-        if crate::updater::checks_enabled()
-            && menu::command(ui, p, "update-check").item("download-filled", aurora_i18n::tr!("update-check"))
-        {
+        if menu::command(ui, p, "update-check").item("download-filled", aurora_i18n::tr!("update-check")) {
             *action = BarAction::CheckUpdates;
         }
         if menu::command(ui, p, "bug-title").item("bug-filled", aurora_i18n::tr!("bug-title")) {
@@ -3646,7 +3644,9 @@ pub(crate) fn tool_button(
     let ready = super::toolbar::ready(command) && usable;
     // `locked`: RLVa would refuse its action, greyed without a hover face
     let hovered = ready && !locked && resp.hovered();
-    if let Some(fill) = tool_fill(p, ready && active, hovered).or_else(|| look.editing.then(|| p.raised.gamma_multiply(0.55))) {
+    let spatial =
+        look.editing && look.dock && super::spatial_style::keycap(ui, p, rect, active, resp.hovered(), resp.is_pointer_button_down_on());
+    if !spatial && let Some(fill) = tool_fill(p, ready && active, hovered).or_else(|| look.editing.then(|| p.raised.gamma_multiply(0.55))) {
         painter.rect_filled(rect, radius, fill);
     }
     // the Conversations button's flash (`ButtonFlash`), the minimized bar's
@@ -3663,7 +3663,15 @@ pub(crate) fn tool_button(
     } else {
         p.muted
     };
+    let tint = if spatial { if active { p.on_accent } else { p.ink } } else { tint };
     let (icon_rect, text) = content(ui, rect, look, label);
+    let icon_rect = icon_rect.map(|ir| {
+        if spatial {
+            ir.translate(egui::vec2(0., if resp.is_pointer_button_down_on() { 0. } else { -3. }))
+        } else {
+            ir
+        }
+    });
     if let Some(ir) = icon_rect
         && let Some(t) = icons.get(icon)
     {
