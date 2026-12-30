@@ -3863,6 +3863,26 @@ impl Camera {
         }
     }
 
+    /// A manual first-person reset also resets the physical yaw in OpenXR.
+    /// Start from the posed face once, then follow only *changes* in seat
+    /// rotation. Re-applying the entry correction would turn back to the
+    /// object's root on the very next frame.
+    pub(crate) fn vr_seated_recenter_yaw(
+        &mut self,
+        world: &World,
+        settings: &CameraSettings,
+        now: Instant,
+        face_forward: Option<Vec3>,
+    ) -> f32 {
+        self.seat_camera_heading = None;
+        self.follow_seated_camera(world, settings, now);
+        self.vr_ground_seated = world.agent.ground_sit && !world.agent.seated;
+        self.vr_seat_turn = 0.0;
+        face_forward
+            .filter(|v| v.is_finite() && v.truncate().length_squared() > 1e-6)
+            .map_or_else(|| Self::vr_avatar_yaw(world, settings, now), |v| v.y.atan2(v.x))
+    }
+
     fn follow_seated_camera(&mut self, world: &World, settings: &CameraSettings, now: Instant) {
         if !world.agent.seated || self.flycam.is_some() || self.free.is_some() {
             self.seat_camera_heading = None;
@@ -10261,6 +10281,34 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn vr_manual_seated_recenter_uses_posed_face_once_and_preserves_later_turns() {
+        let settings = CameraSettings::default();
+        for ground in [false, true] {
+            let mut world = hover_world(!ground);
+            world.agent.ground_sit = ground;
+            let mut camera = Camera::default();
+            let now = Instant::now();
+            let root = Camera::vr_avatar_yaw(&world, &settings, now);
+            let face = Quat::from_rotation_z(root + std::f32::consts::FRAC_PI_2) * Vec3::X;
+            let body = world.agent.yaw;
+            for _ in 0..2 {
+                camera.enter_vr_mode(VrView::FirstPerson, &mut world.agent, &settings, root);
+                let yaw = camera.vr_seated_recenter_yaw(&world, &settings, now, Some(face + 0.4 * Vec3::Z));
+                for delta in [0., 0., -0.25] {
+                    camera.update_vr(&mut world, &settings, &frame(0.016), yaw + delta);
+                    let forward = camera.vr_view(yaw + delta).inverse().transform_vector3(Vec3::NEG_Z);
+                    assert!(forward.abs_diff_eq(Quat::from_rotation_z(delta) * face, 1e-4));
+                }
+                assert_eq!(world.agent.yaw, body);
+            }
+            for unavailable in [None, Some(Vec3::Z), Some(Vec3::NAN)] {
+                let yaw = camera.vr_seated_recenter_yaw(&world, &settings, now, unavailable);
+                assert_eq!(yaw, Camera::vr_avatar_yaw(&world, &settings, now));
+            }
+        }
+    }
+
     #[test]
     fn vr_transition_to_seat_aligns_once_and_standing_removes_bias() {
         let settings = CameraSettings::default();

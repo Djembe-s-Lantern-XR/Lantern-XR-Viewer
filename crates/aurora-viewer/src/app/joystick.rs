@@ -373,7 +373,14 @@ impl App {
         use crate::camera::VrView;
         let mode = self.vr_mode;
         match mode {
-            Some(VrView::FirstPerson) => self.apply_vr_mode(VrView::FirstPerson),
+            Some(VrView::FirstPerson) => {
+                self.apply_vr_mode(VrView::FirstPerson);
+                if self.world.agent.is_sitting() {
+                    let now = Instant::now();
+                    let facing = self.scene.face_world(&self.world, &self.world.agent_id, now).map(|f| f.forward);
+                    self.vr_rig_yaw = self.camera.vr_seated_recenter_yaw(&self.world, &self.settings.camera, now, facing);
+                }
+            }
             // the headset's avatar view, a flycam: by the app's view, so
             // that a headset view never falls through to reset_camera_view,
             // which would send it back here
