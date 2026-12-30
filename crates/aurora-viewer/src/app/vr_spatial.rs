@@ -1825,6 +1825,7 @@ fn vr_106_world_locked_camera_walk_turn_range_and_restart() {
     let mut f = SpatialFrame {
         tracking: Default::default(),
         hands: Default::default(),
+        joints: Default::default(),
         head: Pose::default(),
         sampled: std::time::Instant::now(),
         rebased: false,

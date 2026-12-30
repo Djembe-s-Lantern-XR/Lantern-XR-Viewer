@@ -356,12 +356,21 @@ mod tests {
         ws.arms.enabled = true;
         ws.arms.strength = 68;
         ws.arms.wrist_pitch_deg = -65;
+        ws.arms.source = [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints];
+        ws.arms.fingers = true;
+        ws.arms.swivel = 75;
         assert_eq!(ws.edit(PresetAction::Load, "Desk", ""), Some(true));
         ws.write(&path).unwrap();
         let saved = Workspace::read(&path).unwrap();
         assert!(saved.arms.enabled);
         assert_eq!(saved.arms.strength, 68);
         assert_eq!(saved.arms.wrist_pitch_deg, -65);
+        assert_eq!(saved.arms.swivel, 75);
+        assert_eq!(
+            saved.arms.source,
+            [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints]
+        );
+        assert!(saved.arms.fingers);
         std::fs::remove_file(path).unwrap();
     }
 

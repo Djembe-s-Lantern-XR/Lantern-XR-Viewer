@@ -303,7 +303,7 @@ mod xr_panel;
 pub use rt_shadows::LampQuality;
 pub use rt_shadows::ab_records_off;
 pub use thumbnail::{THUMBNAIL_MAX, Thumbnail};
-pub use vr_control::{HeadPose, SpatialFrame, SpatialPose, VrFeature, VrHand, VrState};
+pub use vr_control::{HeadPose, JointFrame, JointHand, SpatialFrame, SpatialPose, VrFeature, VrHand, VrState};
 /// Whether a VR headset is ready now (`xr_device::headset_ready`), for the
 /// restart that brings VR when the headset came after startup; not probed
 /// on macOS yet (its Metal path is unvalidated).

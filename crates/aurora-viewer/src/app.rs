@@ -13877,12 +13877,21 @@ impl App {
         let samples = gfx.renderer.take_vr_input();
         let focused = ready && self.vr_focused && !self.exit_prompt.open;
         if self.vr_mode.is_some() {
+            let arms = self.vr_chat.arm_settings();
+            gfx.renderer.request_hand_joints(
+                arms.needs_joints()
+                    && matches!(
+                        self.vr_mode,
+                        Some(crate::camera::VrView::FirstPerson | crate::camera::VrView::Avatar)
+                    ),
+            );
+            self.vr_chat.observe_joints(samples.last(), focused);
             self.scene.vr_arms.update(
                 samples.last(),
                 self.vr_mode.filter(|_| focused),
                 self.world.main_region,
                 self.vr_revision,
-                self.vr_chat.arm_settings(),
+                arms,
                 std::time::Instant::now(),
             );
         }

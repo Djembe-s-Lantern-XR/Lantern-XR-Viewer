@@ -2133,6 +2133,9 @@ impl Renderer {
     pub fn vr_runtime_lost(&self) -> bool {
         self.vr.runtime_lost()
     }
+    pub fn request_hand_joints(&self, enabled: bool) {
+        self.vr.request_joints.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn take_vr_input(&self) -> Vec<crate::SpatialFrame> {
         self.vr.take_spatial()
     }

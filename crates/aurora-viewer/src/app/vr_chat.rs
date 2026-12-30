@@ -94,7 +94,7 @@ impl Status {
         }
     }
 }
-use crate::scene::vr_arms::ArmSettings;
+use crate::scene::vr_arms::{ArmSettings, Source as ArmSource};
 use crate::world::World;
 use aurora_render::{PanelPlacement, VrChatRow, VrChatSnapshot, VrPanelFrame, VrPanelGeometry, VrPanelMailbox, VrWindowId};
 use vr_workspace_file::Workspace;
@@ -298,6 +298,7 @@ pub(super) struct State {
     foreground_notice: Option<(VrWindowId, Instant)>,
     layouts: BTreeMap<VrWindowId, Layout>,
     workspace: Option<Workspace>,
+    joint_status: JointStatus,
     native_workspace: bool,
     pub(super) desktop_windows: Option<[bool; 5]>,
     native_changes: BTreeMap<VrWindowId, bool>,
@@ -391,6 +392,7 @@ impl State {
             foreground_notice: None,
             layouts,
             workspace,
+            joint_status: JointStatus::default(),
             desktop_windows: None,
             native_workspace: enabled && aurora_render::VrFeature::Workspace.enabled(),
             native_changes: BTreeMap::new(),
@@ -410,6 +412,14 @@ impl State {
             offline_im_enabled: std::env::var_os("AURORA_DEMO_VR_IM").is_some_and(|value| value == "1"),
 
             modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    pub(super) fn observe_joints(&mut self, sample: Option<&aurora_render::SpatialFrame>, focused: bool) {
+        if !focused {
+            self.joint_status = JointStatus::default();
+        } else if let Some(sample) = sample {
+            self.joint_status = JointStatus::from_frame(sample);
         }
     }
 
@@ -858,6 +868,10 @@ impl State {
                 data.insert_temp(id, workspace.toolbar.clone());
                 data.insert_temp(id.with("floor"), workspace.floor);
                 data.insert_temp(id.with("arms"), workspace.arms);
+                data.insert_temp(
+                    id.with("joint-status"),
+                    if engaged { self.joint_status } else { JointStatus::default() },
+                );
                 data.remove_temp::<physical::Physical>(id.with("physical"));
                 if (!engaged
                     || self
@@ -3378,6 +3392,104 @@ fn floor_controls(ui: &mut egui::Ui, floor: &mut FloorHeight) {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+struct JointStatus {
+    unavailable: bool,
+    controllers: [bool; 2],
+    fingers: [Option<usize>; 2],
+}
+
+impl JointStatus {
+    fn from_frame(frame: &aurora_render::SpatialFrame) -> Self {
+        use aurora_render::JointFrame;
+        let fingers = match frame.joints {
+            JointFrame::Sampling(hands) => hands.map(|hand| hand.map(|h| h.digits.iter().flatten().count())),
+            _ => [None; 2],
+        };
+        Self {
+            unavailable: matches!(frame.joints, JointFrame::Unavailable),
+            controllers: frame.hands.map(|h| h.grip.is_some()),
+            fingers,
+        }
+    }
+}
+
+fn tracking_controls(ui: &mut egui::Ui, arms: &mut ArmSettings, status: JointStatus) {
+    use aurora_i18n::tr;
+    ui.checkbox(&mut arms.enabled, tr!("ui-vr-apply-tracking"));
+    ui.label(tr!("ui-vr-arms-help"));
+    if !arms.enabled {
+        return;
+    }
+    for (i, label) in [tr!("ui-vr-left-hand"), tr!("ui-vr-right-hand")].into_iter().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(label);
+                for (source, name) in [
+                    (ArmSource::Controller, tr!("ui-vr-grip-source")),
+                    (ArmSource::Auto, tr!("ui-vr-auto-source")),
+                    (ArmSource::Joints, tr!("ui-vr-joint-source")),
+                    (ArmSource::Animation, tr!("ui-vr-anim-source")),
+                ] {
+                    ui.selectable_value(&mut arms.source[i], source, name);
+                }
+            });
+            let selected = arms.source[i];
+            if selected == ArmSource::Animation {
+                return;
+            }
+            if selected != ArmSource::Joints && status.controllers[i] {
+                ui.weak(tr!("ui-vr-grip-live"));
+            } else if selected != ArmSource::Controller && status.unavailable {
+                ui.weak(tr!("ui-vr-joints-unavailable"));
+            } else if selected != ArmSource::Controller
+                && let Some(n) = status.fingers[i]
+            {
+                ui.weak(format!("{} {n}/5", tr!("ui-vr-joints-live")));
+            } else {
+                ui.weak(tr!("ui-vr-no-pose"));
+            }
+        });
+    }
+    ui.label(tr!("ui-vr-auto-help"));
+    ui.separator();
+    ui.checkbox(&mut arms.follow_arms, tr!("ui-vr-follow-arms"));
+    if arms.follow_arms {
+        ui.add(
+            egui::Slider::new(&mut arms.strength, 1..=100)
+                .suffix("%")
+                .text(tr!("ui-vr-arms-strength")),
+        );
+        ui.checkbox(&mut arms.steer_elbows, tr!("ui-vr-steer-elbows"));
+        if arms.steer_elbows {
+            ui.add(egui::Slider::new(&mut arms.swivel, 0..=100).suffix("%").text(tr!("ui-vr-swivel")));
+        }
+        ui.checkbox(&mut arms.wrists, tr!("ui-vr-follow-wrists"));
+        if arms.wrists {
+            ui.add(
+                egui::Slider::new(&mut arms.twist, 0..=100)
+                    .suffix("%")
+                    .text(tr!("ui-vr-share-twist")),
+            );
+        }
+        if arms.source.iter().any(|s| matches!(s, ArmSource::Controller | ArmSource::Auto)) && (arms.wrists || arms.steer_elbows) {
+            ui.add(
+                egui::Slider::new(&mut arms.wrist_pitch_deg, -180..=180)
+                    .suffix("°")
+                    .text(tr!("ui-vr-arms-pitch")),
+            );
+            ui.horizontal_wrapped(|ui| {
+                for angle in [-90, 0, 90] {
+                    ui.selectable_value(&mut arms.wrist_pitch_deg, angle, format!("{angle}°"));
+                }
+            });
+            ui.label(tr!("ui-vr-arms-pitch-help"));
+        }
+    }
+    ui.checkbox(&mut arms.fingers, tr!("ui-vr-follow-digits"));
+    ui.label(tr!("ui-vr-digit-help"));
+}
+
 pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Palette) {
     let id = toolbar_preferences_id();
     let Some(mut toolbar) = ui.ctx().data(|data| data.get_temp::<vr_workspace_file::Toolbar>(id)) else {
@@ -3433,6 +3545,7 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
                 tr!("lx-stage"),
                 tr!("lx-reports"),
                 tr!("ui-xr-interface-section"),
+                tr!("ui-xr-tracking"),
             ]
             .into_iter()
             .enumerate()
@@ -3459,6 +3572,13 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
             .data_mut(|d| d.remove_temp::<Preview>(checkpoint))
             .and_then(|(saved, last)| (last == before).then_some(saved));
         ui.push_id(section, |ui| match section {
+            16 => {
+                let status = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<JointStatus>(id.with("joint-status")))
+                    .unwrap_or_default();
+                tracking_controls(ui, &mut arms, status);
+            }
             15 => toolbar.interface.ui(ui),
             14 => toolbar.controller.pointer.recording(ui),
             12 => {
@@ -3490,25 +3610,8 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
             10 => {
                 ui.checkbox(&mut toolbar.controller.camera_button, tr!("ui-vr-camera-button"));
                 ui.add(egui::Slider::new(&mut toolbar.flight_pose, 0.0..=1.).text(tr!("ui-xr-pose")));
-                ui.checkbox(&mut arms.enabled, tr!("ui-vr-arms"));
-                if arms.enabled {
-                    ui.add(
-                        egui::Slider::new(&mut arms.strength, 1..=100)
-                            .suffix("%")
-                            .text(tr!("ui-vr-arms-strength")),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut arms.wrist_pitch_deg, -180..=180)
-                            .suffix("°")
-                            .text(tr!("ui-vr-arms-pitch")),
-                    );
-                    ui.horizontal_wrapped(|ui| {
-                        for angle in [-90, 0, 90] {
-                            ui.selectable_value(&mut arms.wrist_pitch_deg, angle, format!("{angle}°"));
-                        }
-                    });
-                    ui.label(tr!("ui-vr-arms-pitch-help"));
-                    ui.label(tr!("ui-vr-arms-help"));
+                if ui.button(tr!("ui-xr-tracking")).clicked() {
+                    section = 16;
                 }
                 floor_controls(ui, &mut floor);
             }
@@ -4882,6 +4985,7 @@ mod tests {
             foreground_notice: None,
             layouts: BTreeMap::new(),
             workspace: None,
+            joint_status: JointStatus::default(),
             desktop_windows: None,
             native_workspace: false,
             native_changes: BTreeMap::new(),

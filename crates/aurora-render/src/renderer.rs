@@ -15819,6 +15819,7 @@ impl Backend {
             packet.params.near,
             packet.params.vr_rig,
             packet.params.vr_revision,
+            self.vr.request_joints.load(std::sync::atomic::Ordering::Relaxed),
         );
         let focused = world.session.focused
             && frame

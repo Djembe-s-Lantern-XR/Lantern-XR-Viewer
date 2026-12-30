@@ -5,6 +5,8 @@ use ash::vk::{self, Handle};
 use openxr as xr;
 #[path = "xr_actions.rs"]
 mod actions;
+#[path = "xr_hands.rs"]
+mod hands;
 #[cfg(not(target_os = "macos"))]
 use wgpu::hal;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -39,6 +41,7 @@ struct PortalLayer {
 }
 pub(crate) struct Session {
     actions: Option<actions::Actions>,
+    joints: hands::Trackers,
     room: Option<crate::SpatialPose>,
     stage: Option<xr::Space>,
     last_change: Option<xr::Time>,
@@ -380,6 +383,7 @@ impl Session {
         };
         Ok(Self {
             actions: actions::Actions::optional(instance, &session),
+            joints: hands::Trackers::new(instance, system),
             room: None,
             stage: session
                 .create_reference_space(xr::ReferenceSpaceType::STAGE, xr::Posef::IDENTITY)
@@ -446,6 +450,7 @@ impl Session {
         near: f32,
         rig_mode: crate::stereo_view::RigMode,
         revision: u64,
+        request_joints: bool,
     ) -> Result<Option<Eyes>> {
         let mut event_buffer = xr::EventDataBuffer::new();
         loop {
@@ -729,6 +734,9 @@ impl Session {
             origin: None,
             revision: 0,
             hands,
+            joints: self
+                .joints
+                .sample(&self.session, &self.head, time, request_joints, self.focused && tracked && !rebased),
             head: room.inverse().compose(current),
             sampled: std::time::Instant::now(),
             rebased,

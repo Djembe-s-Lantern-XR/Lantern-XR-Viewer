@@ -94,7 +94,16 @@ impl Graphics {
             )
         };
         extensions.khr_composition_layer_cylinder = available.khr_composition_layer_cylinder;
-        let xr = match create(&extensions) {
+        extensions.ext_hand_tracking = available.ext_hand_tracking;
+        let attempt = match create(&extensions) {
+            Err(e) if extensions.ext_hand_tracking => {
+                log::warn!("Optional OpenXR hand joints rejected ({e}), retrying without joints");
+                extensions.ext_hand_tracking = false;
+                create(&extensions)
+            }
+            result => result,
+        };
+        let xr = match attempt {
             Err(e) if extensions.khr_composition_layer_cylinder => {
                 log::warn!("OpenXR optional cylinder rejected ({e}), retrying with quads");
                 extensions.khr_composition_layer_cylinder = false;

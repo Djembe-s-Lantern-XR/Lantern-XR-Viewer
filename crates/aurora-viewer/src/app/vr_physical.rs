@@ -1681,6 +1681,7 @@ mod tests {
             origin: None,
             revision: 0,
             hands: Default::default(),
+            joints: Default::default(),
             head: Default::default(),
             sampled: std::time::Instant::now(),
             rebased: false,

@@ -1,15 +1,27 @@
-//! Local presentation only. Consume the same predicted grip samples as the
+//! Local presentation only. Consume the same predicted XR frame as the
 //! window manager, before pointer ownership or handedness changes. Neither
 //! controller actions nor the simulator's animation state are modified.
 
 use super::{anim::Rig, hand_ik};
 use crate::camera::VrView;
-use aurora_render::{SpatialFrame, SpatialPose};
+mod fingers;
+use aurora_render::{JointFrame, SpatialFrame, SpatialPose};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 const MAX_AGE: Duration = Duration::from_millis(200);
+
+/// Per-side selection is independent of the hand that operates the UI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Source {
+    #[default]
+    Controller,
+    Auto,
+    Joints,
+    Animation,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -17,6 +29,13 @@ pub(crate) struct ArmSettings {
     pub enabled: bool,
     pub strength: u8,
     pub wrist_pitch_deg: i16,
+    pub source: [Source; 2],
+    pub follow_arms: bool,
+    pub wrists: bool,
+    pub steer_elbows: bool,
+    pub swivel: u8,
+    pub twist: u8,
+    pub fingers: bool,
 }
 
 impl Default for ArmSettings {
@@ -25,18 +44,35 @@ impl Default for ArmSettings {
             enabled: false,
             strength: 100,
             wrist_pitch_deg: -90,
+            source: [Source::Controller; 2],
+            follow_arms: true,
+            wrists: true,
+            steer_elbows: true,
+            swivel: 58,
+            twist: 55,
+            fingers: false,
         }
+    }
+}
+
+impl ArmSettings {
+    pub(crate) fn needs_joints(self) -> bool {
+        self.enabled && (self.follow_arms || self.fingers) && self.source.iter().any(|s| matches!(s, Source::Auto | Source::Joints))
     }
 }
 
 #[derive(Clone, Copy, Default)]
 struct Hand {
+    digits: [fingers::Digit; 5],
+    from_joints: bool,
+    transition: f32,
     pose: SpatialPose,
     blend: f32,
 }
 
 #[derive(Default)]
 pub(crate) struct Tracker {
+    settings: ArmSettings,
     space: Option<(u64, u64, VrView)>,
     last: Option<Instant>,
     hands: [Hand; 2],
@@ -93,17 +129,55 @@ impl Tracker {
         // The controller centre is still the palm contact. Input rays,
         // grip actions and the wrist toolbar keep the original XR poses.
         let pitch = Quat::from_rotation_x(f32::from(settings.wrist_pitch_deg.clamp(-180, 180)).to_radians());
-        for (hand, input) in self.hands.iter_mut().zip(&frame.hands) {
+        self.settings = settings;
+        for (i, hand) in self.hands.iter_mut().enumerate() {
+            let input = frame.hands[i];
             let grip = input.grip.filter(|g| g.position.is_finite() && g.rotation.is_normalized());
-            let target = if let Some(g) = grip {
-                // Orbit camera translation must not pull the hands away from
-                // the avatar. Its offset is reconstructed from the posed eyes.
-                hand.pose.position = if mode == VrView::Avatar {
+            let joints = match frame.joints {
+                JointFrame::Sampling(values) => values[i].filter(|h| h.palm.position.is_finite() && h.palm.rotation.is_normalized()),
+                _ => None,
+            };
+            let from_joints = match settings.source[i] {
+                Source::Animation => {
+                    *hand = Hand::default();
+                    continue;
+                }
+                Source::Controller => false,
+                Source::Auto => grip.is_none(),
+                Source::Joints => true,
+            };
+            let digits = joints.filter(|_| settings.fingers && from_joints);
+            for (n, digit) in hand.digits.iter_mut().enumerate() {
+                digit.update(digits.and_then(|h| h.digits[n]), dt);
+            }
+            let sample = if from_joints {
+                joints.map(|h| h.palm)
+            } else {
+                grip.map(|mut g| {
+                    g.rotation *= pitch;
+                    g
+                })
+            };
+            let target = if let Some(g) = sample.filter(|_| settings.follow_arms) {
+                let position = if mode == VrView::Avatar {
                     head.transform_vector3(g.position)
                 } else {
                     head.transform_point3(g.position)
                 };
-                hand.pose.rotation = (q * g.rotation * pitch).normalize();
+                let rotation = (q * g.rotation).normalize();
+                if hand.blend > 0. && hand.from_joints != from_joints {
+                    hand.transition = 0.1;
+                }
+                hand.from_joints = from_joints;
+                if hand.transition > 0. && hand.blend > 0. {
+                    let t = (dt / hand.transition).min(1.);
+                    hand.pose.position = hand.pose.position.lerp(position, t);
+                    hand.pose.rotation = hand.pose.rotation.slerp(rotation, t).normalize();
+                    hand.transition -= dt;
+                } else {
+                    hand.pose = SpatialPose { position, rotation };
+                    hand.transition = 0.;
+                }
                 f32::from(settings.strength.clamp(1, 100)) / 100.0
             } else {
                 0.0
@@ -117,7 +191,10 @@ impl Tracker {
 
     pub(super) fn targets(&self, model: Mat4) -> Option<Targets> {
         let (.., view) = self.space?;
-        if self.hands.iter().all(|h| h.blend <= 0.0) || !model.is_finite() || model.determinant() <= 0.00001 {
+        if self.hands.iter().all(|h| h.blend <= 0.0 && h.digits.iter().all(|d| !d.active()))
+            || !model.is_finite()
+            || model.determinant() <= 0.00001
+        {
             return None;
         }
         let inverse = model.inverse();
@@ -132,11 +209,16 @@ impl Tracker {
             hand.pose.rotation = (q * hand.pose.rotation).normalize();
             hand
         });
-        Some(Targets { hands, relative })
+        Some(Targets {
+            hands,
+            relative,
+            settings: self.settings,
+        })
     }
 }
 
 pub(super) struct Targets {
+    settings: ArmSettings,
     hands: [Hand; 2],
     relative: bool,
 }
@@ -145,6 +227,33 @@ const BONES: [[&str; 3]; 2] = [
     ["mShoulderLeft", "mElbowLeft", "mWristLeft"],
     ["mShoulderRight", "mElbowRight", "mWristRight"],
 ];
+
+// Swivel the bend plane about the reach vector, never the hand target.
+// Thumb roll gives a signed cue bounded at either extreme without an
+// atan2 discontinuity across +/-180 degrees. Include gentle yaw steering.
+fn elbow_pole(side: f32, orientation: Quat, reach: Vec3, settings: ArmSettings) -> Vec3 {
+    let rest = Vec3::new(-0.4, side * 0.7, -1.0);
+    let Some(axis) = reach.try_normalize().filter(|_| settings.steer_elbows) else {
+        return rest;
+    };
+    let thumb = orientation * Vec3::Y;
+    let forward = orientation * Vec3::NEG_Z;
+    let roll = thumb.dot(axis.cross(Vec3::Z));
+    let turn = forward.dot(Vec3::Y);
+    let angle = (roll - 0.45 * turn).clamp(-1., 1.) * f32::from(settings.swivel.min(100)) * 0.013;
+    Quat::from_axis_angle(axis, angle) * rest
+}
+
+fn distribute_twist(solved: &mut [Quat; 3], rest: Quat, axis: Vec3, amount: u8) {
+    let Some(axis) = axis.try_normalize() else { return };
+    let delta = solved[2] * rest.inverse();
+    // Sine of the axial component. Invariant to quaternion sign and
+    // continuous even if a controller goes all the way around.
+    let angle = 2. * delta.w * delta.xyz().dot(axis) * (f32::from(amount.min(100)) * 0.01);
+    let twist = Quat::from_axis_angle(axis, angle);
+    solved[1] = (solved[1] * twist).normalize();
+    solved[2] = (twist.inverse() * solved[2]).normalize();
+}
 
 impl Targets {
     pub(super) fn solve(&self, rig: &Rig, rotations: &[Quat], pelvis: Vec3, positions: &[Vec3], scale: &[Vec3]) -> Option<Vec<Quat>> {
@@ -160,6 +269,7 @@ impl Targets {
         };
         let mut output = None;
         for (i, hand) in self.hands.iter().enumerate() {
+            fingers::apply(&hand.digits, i, rig, rotations, &mut output);
             if hand.blend <= 0.0 {
                 continue;
             }
@@ -181,14 +291,23 @@ impl Targets {
             let basis = Mat3::from_cols(Vec3::Y, -side * Vec3::Z, -side * Vec3::X);
             let target = hand_ik::Target {
                 position: offset + hand.pose.position,
-                rotation: Some((hand.pose.rotation * Quat::from_mat3(&basis)).normalize()),
+                rotation: self
+                    .settings
+                    .wrists
+                    .then(|| (hand.pose.rotation * Quat::from_mat3(&basis)).normalize()),
                 contact: Vec3::Y * (side * 0.065 * scale.get(w).unwrap_or(&rig.scale[w]).y),
             };
-            // The elbow pole is in the avatar's frame, down and out.
-            let pole = Vec3::new(-0.4, side * 0.7, -1.0);
-            let Some(solved) = hand_ik::solve([a, b, w].map(point), [qa, qb, qw], parent, target, pole) else {
+            let pole = elbow_pole(side, hand.pose.rotation, target.position - point(a), self.settings);
+            let Some(mut solved) = hand_ik::solve([a, b, w].map(point), [qa, qb, qw], parent, target, pole) else {
                 continue;
             };
+            if self.settings.wrists && self.settings.twist > 0 {
+                // The elbow-to-wrist axis is in the elbow's local space.
+                // Twisting about it preserves the segment. Counter-rotate the
+                // wrist so the rendered palm still meets the same target.
+                let axis = qb.inverse() * (point(w) - point(b));
+                distribute_twist(&mut solved, rig.local_rot[w], axis, self.settings.twist);
+            }
             let result = output.get_or_insert_with(|| rotations.to_vec());
             for (j, q) in [a, b, w].into_iter().zip(solved) {
                 result[j] = rotations[j].slerp(q, hand.blend).normalize();

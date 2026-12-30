@@ -634,6 +634,7 @@ mod tests {
             origin: None,
             revision: 1,
             hands: Default::default(),
+            joints: Default::default(),
             head: Default::default(),
             sampled: std::time::Instant::now(),
             rebased: false,
@@ -675,6 +676,7 @@ mod tests {
         let mut f = SpatialFrame {
             tracking: Default::default(),
             hands: Default::default(),
+            joints: Default::default(),
             head: Default::default(),
             sampled: std::time::Instant::now(),
             rebased: false,

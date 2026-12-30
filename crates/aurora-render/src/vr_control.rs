@@ -107,6 +107,24 @@ pub struct VrHand {
     pub menu: bool,
 }
 
+/// Anatomical samples share the predicted head space and timestamp with
+/// controller actions, but never synthesize a grip, trigger or pointer.
+#[derive(Clone, Copy, Debug)]
+pub struct JointHand {
+    pub palm: SpatialPose,
+    /// Thumb through little finger. Flexion in degrees, then signed splay.
+    /// A missing digit falls back to animation independently.
+    pub digits: [Option<[i8; 4]>; 5],
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum JointFrame {
+    #[default]
+    Off,
+    Unavailable,
+    Sampling([Option<JointHand>; 2]),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct SpatialFrame {
     pub tracking: crate::vr_portal::Tracking,
@@ -115,6 +133,7 @@ pub struct SpatialFrame {
     pub origin: Option<u64>,
     pub revision: u64,
     pub hands: [VrHand; 2],
+    pub joints: JointFrame,
     /// Head in a fresh session-relative room frame. Hands are in head space.
     pub head: SpatialPose,
     pub sampled: std::time::Instant,
@@ -123,6 +142,7 @@ pub struct SpatialFrame {
 
 pub(crate) struct Control {
     spatial: Mutex<Vec<SpatialFrame>>,
+    pub(crate) request_joints: AtomicBool,
     wanted: AtomicBool,
     state: AtomicU8,
     focused: AtomicBool,
@@ -138,6 +158,7 @@ impl Control {
     pub fn new(available: bool) -> Self {
         Self {
             spatial: Mutex::default(),
+            request_joints: AtomicBool::new(false),
             wanted: AtomicBool::new(false),
             focused: AtomicBool::new(false),
             head_pose: Mutex::new(None),
@@ -405,6 +426,7 @@ fn vr_spatial_controller_queue_preserves_short_taps_and_clears_on_focus_loss() {
         origin: None,
         revision: 0,
         hands: Default::default(),
+        joints: Default::default(),
         head: Default::default(),
         sampled: std::time::Instant::now(),
         rebased: false,
