@@ -2,30 +2,44 @@
 
 # Lantern XR 10.8 · Public Beta 4
 
-**An independent Windows x64 viewer based on Aurora Viewer.** Use the desktop as usual or bring native conversations, inventory and other windows into OpenXR. A physical keyboard and mouse remain useful in VR.
+Independent Windows viewer based on Aurora Viewer. This software is not provided or supported by Linden Lab, the makers of Second Life. Read the [privacy notice](Privacy-Policy.md), [known issues](Known-Issues.md) and [licensing](Licensing.md) before downloading.
 
-This software is not provided or supported by Linden Lab, the makers of Second Life.
+## [⬇ Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/Lantern-XR-Windows-x64.zip)
 
-Lantern XR is an experimental project for testing changes we hope to contribute to Aurora. Aurora has not approved or endorsed this build. We claim no listing in the Second Life Viewer Directory. Read [how we handle data](Privacy-Policy.md), [known issues](Known-Issues.md), [changes](Release-Notes.md) and [licensing](Licensing.md) before installing. Use one viewer at a time.
+**Windows 64-bit · 114 MB · Desktop and VR in one ZIP**
 
-## Start here
+Save **Lantern-XR-Windows-x64.zip**. No GitHub account is required. You can skip the **Code** menu and the source files.
 
-| Your goal | What to open |
-|---|---|
-| Download the viewer | [Beta 4 release and download disclosures](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4). Draft assets become available only after publication. |
-| Install or remove it | [Step-by-step Windows instructions](Installation-and-Removal.md) |
-| Try a headset | [Quest 3 and Virtual Desktop](Guide/headset.md) · [Controller reference](Guide/controls.md) |
-| Find a feature | [All 52 instructions](Guide/README.md) · For instant search, open **START HERE.html** in the extracted folder. |
-| Test or report a problem | [Test card](Tester-Checklist.md) · [Safe diagnostics](Diagnostics.md) · [Security](SECURITY.md) |
-| Evaluate the code | [Build from source](beta/README.md) · [Integration record](docs/lantern/INTEGRATION.md) · [Architecture](ARCHITECTURE.md) |
-| Watch the viewer | [Demonstration video slots](docs/lantern/Demos.md) |
+## [Open the illustrated guide online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/)
 
-1. Under **Assets**, save **Lantern-XR-Windows-x64.zip** and **SHA256SUMS.txt**. Compare the SHA-256 value as described in the installation instructions. GitHub's green Code button downloads source.
-2. Choose **Extract All** and use a fresh folder. Keep the entire folder together. Close any other viewer. This unsigned package should never require disabling Windows protections.
-3. For a monitor, double-click **Start on Desktop.cmd**. For VR, first connect your headset and OpenXR runtime, then double-click **Start in VR.cmd**. Check for **Lantern XR Public Beta 4** in About.
-4. In VR, hold **Y** or use **Shift+F8** for recovery. **Escape** exits VR. Back up your settings before upgrades. Personal, Closed Beta and official Aurora profiles are separate.
+Search all **52 topics** or choose a section from the table of contents. Start with [Quest 3 setup](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#headset), the [two-minute tour](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#first) or [controller buttons](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#controls).
+
+[Save the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/Getting-Started.html) · [Browse the GitHub index](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/Guide/README.md)
+
+The ZIP includes the offline guide as **START HERE.html**. Its “Invited testers only” label is outdated. Beta 4 is public.
+
+### Start in three steps
+
+1. **Check your download.** Follow the [file verification steps](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/Installation-and-Removal.md#first-installation) with [SHA256SUMS.txt](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/SHA256SUMS.txt). This beta is unsigned. Stop if Windows blocks the file or the checksum differs.
+2. **Extract the ZIP.** In **Downloads**, right-click **Lantern-XR-Windows-x64.zip** and choose **Extract All**. Open the new folder and keep its contents together.
+3. **Choose how to start.** Close any other viewer, then double-click one launcher below. Windows may hide the `.cmd` ending.
+
+| Using | What to open |
+| --- | --- |
+| Quest 3 with Virtual Desktop | [Connect to your PC using VDXR](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#headset), then double-click **Start in VR.cmd**. |
+| Monitor, mouse and keyboard | Double-click **Start on Desktop.cmd**. No headset needed. |
+
+Hold **Y** or press **Shift+F8** to [recover the wrist menu](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#recover). Press **Esc** to return to desktop mode.
+
+## More help
+
+[Release notes and all files](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4) · [Installation and removal](Installation-and-Removal.md) · [Test checklist](Tester-Checklist.md) · [Diagnostics](Diagnostics.md) · [Security](SECURITY.md)
+
+[Build from source](beta/README.md) · [Integration record](docs/lantern/INTEGRATION.md) · [Architecture](ARCHITECTURE.md) · [Demonstrations](docs/lantern/Demos.md)
 
 ## What to expect
+
+Lantern XR is an experimental project for testing changes we hope to contribute to Aurora. Aurora has not approved or endorsed this build. We claim no listing in the Second Life Viewer Directory. See [what changed](Release-Notes.md).
 
 Earlier Personal builds have been used with Quest 3 and Virtual Desktop VDXR on Windows and NVIDIA Vulkan. Those sessions do not certify this exact build, other hardware, a particular frame rate or another runtime. Use the [hardware notes and limitations](Known-Issues.md).
 
@@ -37,7 +51,7 @@ Optional window capture can expose other applications and send real input. Scrip
 
 ## Feedback and credits
 
-[Report a bug or suggest a feature](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues/new/choose) using synthetic examples. **Issues are public after release.** Community support is best effort. Do not include raw logs, credentials, private messages or identities. Never send a password to a maintainer.
+[Report a bug or suggest a feature](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues/new/choose) using synthetic examples. **Issues are public.** Community support is best effort. Do not include raw logs, credentials, private messages or identities. Never send a password to a maintainer.
 
 Derived from [Aurora Viewer](https://github.com/Aurora-Viewer/Aurora-Viewer). Copyright © the Aurora Viewer contributors and other credited authors. Modified through 30 December 2026. See [GPLv3 or later](LICENSE), [notices](NOTICE.md), [third-party materials](THIRD-PARTY-LICENSES.md) and [trademarks](TRADEMARKS.md). Source history retains the original Aurora ancestry. The matching release source ZIP includes locked dependency sources and build scripts.
 
