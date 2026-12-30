@@ -95,7 +95,7 @@ impl Status {
 }
 use crate::world::World;
 use aurora_render::{PanelPlacement, VrChatRow, VrChatSnapshot, VrPanelFrame, VrPanelGeometry, VrPanelMailbox, VrWindowId};
-use vr_workspace_file::Workspace;
+use vr_workspace_file::{ArmSettings, Workspace};
 use winit::{
     event::{KeyEvent, WindowEvent},
     window::{CursorGrabMode, Window},
@@ -409,6 +409,13 @@ impl State {
 
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    pub(super) fn arm_strength(&self) -> u8 {
+        self.workspace
+            .as_ref()
+            .filter(|ws| self.native_workspace && ws.arms.enabled)
+            .map_or(0, |ws| ws.arms.strength.clamp(1, 100))
     }
 
     pub(super) fn native_workspace_enabled(&self) -> bool {
@@ -848,6 +855,7 @@ impl State {
                 let id = toolbar_preferences_id();
                 data.insert_temp(id, workspace.toolbar.clone());
                 data.insert_temp(id.with("floor"), workspace.floor);
+                data.insert_temp(id.with("arms"), workspace.arms);
                 data.remove_temp::<physical::Physical>(id.with("physical"));
                 if (!engaged
                     || self
@@ -884,6 +892,7 @@ impl State {
         self.physical_page(ctx, window);
         let mut edited = ctx.data_mut(|data| data.remove_temp::<vr_workspace_file::Toolbar>(id));
         let floor = ctx.data_mut(|data| data.remove_temp::<FloorHeight>(id.with("floor")));
+        let arms = ctx.data_mut(|data| data.remove_temp::<ArmSettings>(id.with("arms")));
         if let (Some(old), Some(next)) = (self.workspace.as_ref().map(|ws| ws.toolbar.interface), edited.as_mut())
             && old != next.interface
         {
@@ -901,10 +910,13 @@ impl State {
             toolbar.notices.place = None;
         }
         if let (Some(edited), Some(workspace)) = (edited, &mut self.workspace)
-            && (workspace.toolbar != edited || floor.is_some_and(|f| f != workspace.floor))
+            && (workspace.toolbar != edited || floor.is_some_and(|f| f != workspace.floor) || arms.is_some_and(|a| a != workspace.arms))
         {
             if let Some(floor) = floor {
                 workspace.floor = floor;
+            }
+            if let Some(arms) = arms {
+                workspace.arms = arms;
             }
             if edited.wrist.anchor != workspace.toolbar.wrist.anchor
                 && let Some(s) = self.surfaces.get_mut(&MANAGER)
@@ -3364,6 +3376,7 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
     };
     use aurora_i18n::tr;
     let mut floor = ui.ctx().data(|d| d.get_temp::<FloorHeight>(id.with("floor"))).unwrap_or_default();
+    let mut arms = ui.ctx().data(|d| d.get_temp::<ArmSettings>(id.with("arms"))).unwrap_or_default();
     let mut section = ui.ctx().data(|d| d.get_temp::<usize>(id.with("section"))).unwrap_or_default();
     let marker = id.with("reported").with(ui.ctx().viewport_id());
     if ui.ctx().data(|d| d.get_temp::<bool>(marker)).is_none() {
@@ -3468,6 +3481,15 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
             10 => {
                 ui.checkbox(&mut toolbar.controller.camera_button, tr!("ui-vr-camera-button"));
                 ui.add(egui::Slider::new(&mut toolbar.flight_pose, 0.0..=1.).text(tr!("ui-xr-pose")));
+                ui.checkbox(&mut arms.enabled, tr!("ui-vr-arms"));
+                if arms.enabled {
+                    ui.add(
+                        egui::Slider::new(&mut arms.strength, 1..=100)
+                            .suffix("%")
+                            .text(tr!("ui-vr-arms-strength")),
+                    );
+                    ui.label(tr!("ui-vr-arms-help"));
+                }
                 floor_controls(ui, &mut floor);
             }
             6 => {
@@ -3546,6 +3568,7 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
     ui.ctx().data_mut(|data| {
         data.insert_temp(id.with("section"), section);
         data.insert_temp(id.with("floor"), floor);
+        data.insert_temp(id.with("arms"), arms);
         data.insert_temp(id, toolbar);
     });
 }

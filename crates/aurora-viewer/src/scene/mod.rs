@@ -154,6 +154,7 @@ mod sync_slow;
 pub mod thunder;
 mod tree_detail;
 pub mod tumbleweeds;
+pub(crate) mod vr_arms;
 mod world_overlays;
 pub use sync_plan::LodInfo;
 mod decode_queue;
@@ -1219,6 +1220,7 @@ pub struct Scene {
     /// Every skeleton holds its pose: the photo mode's frozen world.
     pub pause_all_skeletons: bool,
     pub ik_edit: ik::EditRequest,
+    pub(crate) vr_arms: vr_arms::Tracker,
     /// The animation editor's requests on other avatars than ours: Person B
     /// of its couple mode.
     pub ik_edit_others: HashMap<Uuid, ik::EditRequest>,
@@ -2597,6 +2599,7 @@ impl Scene {
             paused_skeletons: HashSet::new(),
             pause_all_skeletons: false,
             ik_edit: ik::EditRequest::default(),
+            vr_arms: vr_arms::Tracker::default(),
             ik_edit_others: HashMap::new(),
             poser: HashMap::new(),
             synchronize_animations: false,
@@ -8624,6 +8627,11 @@ impl Scene {
             // The static layer freezes the displayed pose, while normal motion
             // clocks keep running so Stop restores the current animation phase.
             motions.set_paused(paused, now);
+            motions.vr_arms = if owner == world.agent_id && !control && !world.avatar_studio && !paused {
+                model.and_then(|model| self.vr_arms.targets(model))
+            } else {
+                None
+            };
             motions.ik.edit = if owner == world.agent_id {
                 self.ik_edit.clone()
             } else {

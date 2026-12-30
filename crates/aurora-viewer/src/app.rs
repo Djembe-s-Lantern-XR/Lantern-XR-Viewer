@@ -13874,10 +13874,22 @@ impl App {
             self.ime_preedit = false;
         }
         let navigating = self.vr_chat.mode() == vr_input::Mode::Navigation;
+        let samples = gfx.renderer.take_vr_input();
+        let focused = ready && self.vr_focused && !self.exit_prompt.open;
+        if self.vr_mode.is_some() {
+            self.scene.vr_arms.update(
+                samples.last(),
+                self.vr_mode.filter(|_| focused),
+                self.world.main_region,
+                self.vr_revision,
+                self.vr_chat.arm_strength(),
+                std::time::Instant::now(),
+            );
+        }
         self.vr_chat.spatial_input(
             &gfx.window,
-            gfx.renderer.take_vr_input(),
-            ready && self.vr_focused && !self.exit_prompt.open,
+            samples,
+            focused,
             self.world.agent.flying,
             if self.demo {
                 let pos = self.world.agent.server_pos;
@@ -14394,6 +14406,7 @@ impl App {
             && let Some(camera) = self.vr_camera.take()
         {
             self.vr_mode = None;
+            self.scene.vr_arms = Default::default();
             self.down.clear();
             self.check_temp_run();
             self.last_tap = None;

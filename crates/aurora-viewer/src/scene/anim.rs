@@ -839,6 +839,7 @@ fn animated_body_dz(rig: &Rig, base: &SkeletonBase, delta: &[Vec3]) -> f32 {
 pub struct Controller {
     pub(super) poser: Option<(Arc<crate::ik_edit::poser::SubjectPose>, Mat4)>,
     pub(super) ik: super::ik::Pose,
+    pub(super) vr_arms: Option<super::vr_arms::Targets>,
     /// LLControlAvatar disables default head / eye motions.
     pub control: bool,
     pub(super) ground: Option<grounding::Frame>,
@@ -2542,6 +2543,14 @@ impl Controller {
         });
         let bent = self.preview_bend.apply(rig, rotations);
         let rotations = bent.as_deref().unwrap_or(rotations);
+        // Apply only to the displayed palette. Keep authored poses, the
+        // ordinary motion blend and the editor's base pose independent.
+        let tracked = self
+            .vr_arms
+            .as_ref()
+            .filter(|_| !editing && !hold_pose && bent.is_none())
+            .and_then(|arms| arms.solve(rig, rotations, pelvis, positions, scale));
+        let rotations = tracked.as_deref().unwrap_or(rotations);
         // Procedural motion needs the full skeleton even when the caller
         // requests only a prefix. A normal frame already has room for it.
         let mut full = Vec::new();

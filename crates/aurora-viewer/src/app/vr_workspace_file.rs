@@ -5,6 +5,22 @@ use serde::{Deserialize, Serialize};
 
 use super::{Layout, Visibility};
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct ArmSettings {
+    pub enabled: bool,
+    pub strength: u8,
+}
+
+impl Default for ArmSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            strength: 100,
+        }
+    }
+}
+
 const VERSION: u32 = 1;
 pub(super) type Layouts = BTreeMap<u64, WindowLayout>;
 
@@ -25,6 +41,9 @@ pub(super) struct Workspace {
     // Personal eye height stays with the user when switching layouts.
     #[serde(default)]
     pub floor: crate::camera::vr::FloorHeight,
+    // Arm tracking follows the user, not a saved window arrangement.
+    #[serde(default)]
+    pub arms: ArmSettings,
     #[serde(default)]
     pub preset_toolbars: BTreeMap<String, Toolbar>,
 }
@@ -339,6 +358,25 @@ mod tests {
         assert!(Workspace::read(&path).unwrap().toolbar.notices.active);
         std::fs::remove_file(path).unwrap();
     }
+    #[test]
+    fn vr_arms_old_layout_defaults_off_and_choice_survives_preset_and_restart() {
+        use super::super::PresetAction;
+        let path = std::env::temp_dir().join(format!("vr-arms-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&path, r#"{"version":1,"workspace":{"last_used":{},"presets":{}}}"#).unwrap();
+        let mut ws = Workspace::read(&path).unwrap();
+        assert!(!ws.arms.enabled);
+        assert_eq!(ws.arms.strength, 100);
+        ws.edit(PresetAction::SaveNew, "", "Desk");
+        ws.arms.enabled = true;
+        ws.arms.strength = 68;
+        assert_eq!(ws.edit(PresetAction::Load, "Desk", ""), Some(true));
+        ws.write(&path).unwrap();
+        let saved = Workspace::read(&path).unwrap();
+        assert!(saved.arms.enabled);
+        assert_eq!(saved.arms.strength, 68);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn vr_floor_persists_independently_of_layouts_and_defaults_to_neutral() {
         use super::super::PresetAction;
