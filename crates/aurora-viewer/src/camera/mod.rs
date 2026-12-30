@@ -10293,14 +10293,17 @@ mod tests {
             let face = Quat::from_rotation_z(root + std::f32::consts::FRAC_PI_2) * Vec3::X;
             let body = world.agent.yaw;
             for _ in 0..2 {
+                let before_reset = world.agent.yaw;
                 camera.enter_vr_mode(VrView::FirstPerson, &mut world.agent, &settings, root);
                 let yaw = camera.vr_seated_recenter_yaw(&world, &settings, now, Some(face + 0.4 * Vec3::Z));
+                assert_eq!(world.agent.yaw, before_reset);
                 for delta in [0., 0., -0.25] {
                     camera.update_vr(&mut world, &settings, &frame(0.016), yaw + delta);
                     let forward = camera.vr_view(yaw + delta).inverse().transform_vector3(Vec3::NEG_Z);
                     assert!(forward.abs_diff_eq(Quat::from_rotation_z(delta) * face, 1e-4));
                 }
-                assert_eq!(world.agent.yaw, body);
+                // The normal camera update can round-trip yaw through a quaternion.
+                assert!((world.agent.yaw - body).abs() < 1e-5);
             }
             for unavailable in [None, Some(Vec3::Z), Some(Vec3::NAN)] {
                 let yaw = camera.vr_seated_recenter_yaw(&world, &settings, now, unavailable);
