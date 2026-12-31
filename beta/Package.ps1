@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 $source=Split-Path $PSScriptRoot -Parent
 $exe=Join-Path $source 'target/release/aurora-viewer.exe'
 $id=([IO.File]::ReadAllText("$source/LANTERN-REVISION")).Trim().Substring(0,9)
-if ((Get-Item $exe).VersionInfo.ProductVersion -ne "10.8.0-beta.4+g$id"){throw 'Source revision mismatch'}
+if ((Get-Item $exe).VersionInfo.ProductVersion -ne "10.8.0-beta.5+g$id"){throw 'Source revision mismatch'}
 if(Test-Path -LiteralPath $Destination){throw 'Use an empty new staging location'}
 $root=(New-Item -ItemType Directory -Path $Destination).FullName
 $dir=(New-Item -ItemType Directory -Path "$root/install").FullName

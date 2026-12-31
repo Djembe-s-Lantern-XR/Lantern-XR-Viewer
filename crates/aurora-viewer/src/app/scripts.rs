@@ -973,7 +973,7 @@ impl App {
             scripts: self.script_editors.synced().collect(),
             compiled,
             hello: aurora_editor_sync::Hello {
-                viewer_name: "Lantern XR Public Beta 4".into(),
+                viewer_name: "Lantern XR Public Beta 5".into(),
                 viewer_version: aurora_version::version().to_owned(),
                 agent_id: self.world.agent_id,
                 agent_name,

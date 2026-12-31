@@ -3,7 +3,7 @@ use egui::{Color32, TextureHandle, Ui, Vec2};
 use std::sync::OnceLock;
 use winit::window::Icon;
 
-pub(crate) const EDITION: &str = "10.8 Public Beta 4";
+pub(crate) const EDITION: &str = "10.8 Public Beta 5";
 
 pub(crate) static MARK: &[u8] = include_bytes!("../../../assets/lantern-xr/identity/Lantern-XR-Mark.png");
 

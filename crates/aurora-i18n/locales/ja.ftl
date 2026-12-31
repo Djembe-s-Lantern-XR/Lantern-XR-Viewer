@@ -7877,7 +7877,7 @@ ui-bars-script-library = スクリプトライブラリ
 ui-bars-message-of-the-day = 本日のメッセージ
 ui-bars-wiki = Auroraビューア wiki
 ui-bars-knowledge-base = ナレッジベース
-ui-bars-about = Lantern XR Public Beta 4について
+ui-bars-about = Lantern XR Public Beta 5について
 cmdline-dice-successes = { "成功数：" }{ $successes }
 build-manip-south = 南
 common-next = 次へ
@@ -10977,7 +10977,7 @@ monitor-media-marketplace = マーケットプレイス
 monitor-media-profile = プロフィールのWebページ
 
 # Independent crash recovery window
-crash-title = Lantern XR Public Beta 4‐クラッシュレポート
+crash-title = Lantern XR Public Beta 5‐クラッシュレポート
 crash-heading = Auroraビューアが予期せず停止しました
 crash-explanation = セッションは終了しました。以下の詳細が問題の特定に役立つ場合があります。
 crash-local-only = これらの詳細はこのコンピュータに保存されています。何も送信されていません。
@@ -16441,7 +16441,7 @@ about-copied = コピーしました
 about-copy-hint = サポートへの問い合わせやバグレポート用に、上記のすべてを英語でコピーします。
 about-click-to-copy = クリックしてこの値をコピー
 about-build-pill = { $profile }ビルド
-about-third-party-viewer = Lantern XR Public Beta 4はサードパーティ製のビューアです。Second Lifeの開発元であるLinden Labが提供またはサポートするものではありません。
+about-third-party-viewer = Lantern XR Public Beta 5はサードパーティ製のビューアです。Second Lifeの開発元であるLinden Labが提供またはサポートするものではありません。
 about-release-notes = リリースノート
 about-licence-title = Auroraビューアのライセンス
 about-licence-gpl = GNU GPL v3

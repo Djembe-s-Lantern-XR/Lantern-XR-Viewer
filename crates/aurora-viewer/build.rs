@@ -99,8 +99,8 @@ fn windows_resources() {
 
     let mut res = winresource::WindowsResource::new();
     res.set_icon(icon)
-        .set("ProductName", "Lantern XR Public Beta 4")
-        .set("FileDescription", "Lantern XR Public Beta 4")
+        .set("ProductName", "Lantern XR Public Beta 5")
+        .set("FileDescription", "Lantern XR Public Beta 5")
         .set("OriginalFilename", "LanternXR-PublicBeta.exe")
         .set("ProductVersion", &display)
         .set("FileVersion", &display)

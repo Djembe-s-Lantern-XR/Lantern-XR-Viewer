@@ -5,7 +5,7 @@ if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Extract the complete
 $shell = New-Object -ComObject WScript.Shell
 foreach ($mode in 'Desktop','VR') {
     $cmd = Join-Path $PSScriptRoot "Start Lantern XR $mode.cmd"
-    $path = Join-Path $PSScriptRoot "Lantern XR Beta 4 $mode.lnk"
+    $path = Join-Path $PSScriptRoot "Lantern XR Beta 5 $mode.lnk"
     if (!(Test-Path -LiteralPath $cmd -PathType Leaf)) { throw "Missing $cmd" }
     if (Test-Path -LiteralPath $path) { Write-Warning "Keeping existing shortcut $path"; continue }
     $link = $shell.CreateShortcut($path)

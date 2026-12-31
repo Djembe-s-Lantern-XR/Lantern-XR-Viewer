@@ -1,4 +1,6 @@
-# Lantern XR 10.8 Public Beta 4 build
+# Lantern XR 10.8 Public Beta 5 build
+
+This revision adds optional local avatar arm and hand movement. Bare-hand clicks start off. Use the wrist switch or Preferences → VR → Tracking. The public beta profile is shared with Public Beta 4. Back it up with the viewer closed before testing. Use the included launcher from a separate extracted folder.
 
 Independent Windows x64 Aurora derivative, modified 30 December 2026. This build adds the optional curved workspace, room-based portal editing and a Windows stack reservation fix for startup with saved graphics presets. The beta adds seated and controller workflows, spatial UI and capture, building controls and a room-fixed world menu, isolates beta data, uses a separate login channel and disables automatic updates and crash upload. Preserve LICENSE, NOTICE.md, TRADEMARKS.md and third-party notices. This software is not provided or supported by Linden Lab, the makers of Second Life.
 
