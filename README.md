@@ -6,7 +6,7 @@ Independent Windows viewer based on Aurora Viewer. This software is not provided
 
 ## [⬇ Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Lantern-XR-Windows-x64.zip)
 
-***For help*, use the [public issue tracker](support). Never include account details or private logs. Visit SECURITY.md in the source repository for confidential reporting options. · Windows 64-bit** · Desktop and VR in one ZIP. No GitHub account needed.
+**10.8 Public Beta 5 · Windows 64-bit** · Desktop and VR in one ZIP. No GitHub account needed.
 
 ## [Open the illustrated guide online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/)
 
