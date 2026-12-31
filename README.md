@@ -1,39 +1,32 @@
 ![Lantern XR](docs/branding/README-Banner.png)
 
-# Lantern XR 10.8 · Public Beta 4
+# Lantern XR 10.8 · Public Beta 5
 
 Independent Windows viewer based on Aurora Viewer. This software is not provided or supported by Linden Lab, the makers of Second Life. Read the [privacy notice](Privacy-Policy.md), [known issues](Known-Issues.md) and [licensing](Licensing.md) before downloading.
 
-## [⬇ Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/Lantern-XR-Windows-x64.zip)
+## [⬇ Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Lantern-XR-Windows-x64.zip)
 
-**Windows 64-bit · 114 MB · Desktop and VR in one ZIP**
-
-Save **Lantern-XR-Windows-x64.zip**. No GitHub account is required. You can skip the **Code** menu and the source files.
+***For help*, use the [public issue tracker](support). Never include account details or private logs. Visit SECURITY.md in the source repository for confidential reporting options. · Windows 64-bit** · Desktop and VR in one ZIP. No GitHub account needed.
 
 ## [Open the illustrated guide online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/)
 
-Search all **52 topics** or choose a section from the table of contents. Start with [Quest 3 setup](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#headset), the [two-minute tour](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#first) or [controller buttons](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#controls).
+Search all 54 topics or use the table of contents. [Quest 3 setup](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#headset) · [First tour](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#first) · [Controller buttons](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#controls) · [Save the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Getting-Started.html)
 
-[Save the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/Getting-Started.html) · [Browse the GitHub index](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/Guide/README.md)
-
-The ZIP includes the offline guide as **START HERE.html**. Its “Invited testers only” label is outdated. Beta 4 is public.
-
-### Start in three steps
-
-1. **Check your download.** Follow the [file verification steps](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/Installation-and-Removal.md#first-installation) with [SHA256SUMS.txt](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/SHA256SUMS.txt). This beta is unsigned. Stop if Windows blocks the file or the checksum differs.
-2. **Extract the ZIP.** In **Downloads**, right-click **Lantern-XR-Windows-x64.zip** and choose **Extract All**. Open the new folder and keep its contents together.
-3. **Choose how to start.** Close any other viewer, then double-click one launcher below. Windows may hide the `.cmd` ending.
-
-| Using | What to open |
-| --- | --- |
-| Quest 3 with Virtual Desktop | [Connect to your PC using VDXR](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#headset), then double-click **Start in VR.cmd**. |
-| Monitor, mouse and keyboard | Double-click **Start on Desktop.cmd**. No headset needed. |
+1. Read the [privacy notice](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Privacy-Policy.md) and [known issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Known-Issues.md). Save **Lantern-XR-Windows-x64.zip**. [Verify the download](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Installation-and-Removal.md) with [SHA256SUMS.txt](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/SHA256SUMS.txt). Stop if the checksum differs or Windows blocks the file.
+2. Right-click the ZIP, choose **Extract All** and open the new folder. The guide is **START HERE.html**. Close other viewers before launching.
+3. Double-click **Start on Desktop.cmd** for a monitor. For Quest 3, connect with Virtual Desktop using VDXR first and double-click **Start in VR.cmd**. Windows may hide the file extension.
 
 Hold **Y** or press **Shift+F8** to [recover the wrist menu](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#recover). Press **Esc** to return to desktop mode.
 
+## Hand tracking in Beta 5
+
+Use the **open hand**, **controller** or **X** beside Recenter to switch both arms. Keep **Input off** to move your fingers without clicking. [Tracking and interaction](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#tracking) · [Wrist and finger alignment](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/#alignment) · [Browse all help topics](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/Guide/README.md)
+
+Public Beta 5 shares settings with Public Beta 4. Back up your beta profile with the viewer closed. Extract into a new folder and keep your working copy.
+
 ## More help
 
-[Release notes and all files](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4) · [Installation and removal](Installation-and-Removal.md) · [Test checklist](Tester-Checklist.md) · [Diagnostics](Diagnostics.md) · [Security](SECURITY.md)
+[Release notes and all files](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.5) · [Installation and removal](Installation-and-Removal.md) · [Test checklist](Tester-Checklist.md) · [Diagnostics](Diagnostics.md) · [Security](SECURITY.md)
 
 [Build from source](beta/README.md) · [Integration record](docs/lantern/INTEGRATION.md) · [Architecture](ARCHITECTURE.md) · [Demonstrations](docs/lantern/Demos.md)
 

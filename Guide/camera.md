@@ -12,7 +12,7 @@ The camera view button displays the current mode. The photo and snapshot tools a
 
 3. **If the button is missing**, open **Preferences → VR → Avatar and camera** and enable **Camera mode on toolbar**. You can assign **Cycle camera mode** under **Pointers and Cursors**.
 
-4. **While seated**, let the initial seat view settle. Check your forward direction, then turn your head freely. Use the view reset if needed. Use **Stand up** to leave the seat.
+4. **While seated**, let the initial seat view settle. In first person, Recenter uses the direction your avatar’s face points. Then turn your head freely. Use the view reset if needed. Use **Stand up** to leave the seat.
 
 ## Related instructions
 

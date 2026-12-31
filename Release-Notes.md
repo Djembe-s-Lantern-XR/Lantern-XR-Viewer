@@ -1,4 +1,4 @@
-# Lantern XR 10.8 · Public Beta 4
+# Lantern XR 10.8 · Public Beta 5
 
 Experimental Windows x64 build based on Aurora Viewer. Modified 30 December 2026. This software is not provided or supported by Linden Lab, the makers of Second Life.
 
@@ -8,13 +8,14 @@ Experimental Windows x64 build based on Aurora Viewer. Modified 30 December 2026
 
 **Content and control notice.** Online activity can include adult content, media, voice, real account actions and payments. Optional RLVa can restrict your viewer. Captured applications may reveal sensitive content, receive real input or reconnect to a previously authorized source. Stop capture and check every broadcast path before going live. Keep your headset's physical boundary enabled.
 
-## Changes since Closed Beta 3
+## Changes since Public Beta 4
 
-- Integrates the remaining Aurora changes through v0.9.16-beta.20261229.2 and v0.9.16-beta.20261230.1. Two subsequent merged changes address native gamepad pitch and consecutive material edits. The [integration record](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/docs/lantern/INTEGRATION.md) separates them.
-- Includes dense mesh simplification improvements, rigged normals, attachment menus after crossings, avatar sit handling, account attachment limits, deterministic inventory Favorites, material variants and selection of invisible objects in Build. Check the new **Select invisible objects** option if a transparent surface intercepts editing.
-- Includes the official ray-tracing memory fallback. It is separate from recovery after loss of a graphics device. The original rigged blend optimization and group chat join queue are retained.
-- Keeps independent windows, native UI, keyboard, mouse, controller and camera controls, workspaces, optional capture, HUD and editing tools. This channel has its own settings, credentials and cache. It does not import your other viewer's settings or app permissions.
-- Uses the existing 8 MiB MSVC startup stack reservation. No automatic beta updates or live crash submissions. Hardware performance and compatibility require direct testing.
+- Local arm movement from controllers, optional hand and finger poses, elbow response, controller pitch and separate bare-wrist adjustments. Other viewers do not receive a new tracking stream.
+- Use the open hand, controller or X next to Recenter to change both arms. X restores ordinary animations. Input off blocks bare-hand actions while your avatar’s fingers can still move. Bare-hand interaction starts off.
+- Preferences → VR → Tracking has Apply and Cancel above the controls. You can set each side separately, including Auto.
+- Seated first-person Recenter uses the avatar’s facing direction. Clear All in the VR notification center uses the native dismissal rules, preserving unanswered requests.
+- Back up your existing Public Beta profile while the viewer is closed. Extract into a fresh folder and keep Beta 4 for rollback.
+- A runtime may emulate devices. If fingers still click, disable Hand Tracking in Virtual Desktop → Input using a controller. If controller rays disappear, use your mouse to switch to Controller and release both triggers and grips. See Known-Issues.md.
 
 ## Which file to get
 

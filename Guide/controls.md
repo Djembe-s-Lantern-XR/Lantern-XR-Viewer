@@ -18,7 +18,7 @@ These are the starting controls. Existing profiles can have different assignment
 
 ## Related instructions
 
-[Walk, run, turn and crouch](walk.md) · [Touch, sit or open a world menu](world.md) · [Get a missing wrist menu or window back](recover.md)
+[Walk, run, turn and crouch](walk.md) · [Touch, sit or open a world menu](world.md) · [Get a missing wrist menu or window back](recover.md) · [Move your hands without clicking](tracking.md)
 
 ---
 

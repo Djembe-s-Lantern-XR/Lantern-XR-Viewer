@@ -1,3 +1,15 @@
+# Public Beta 5 · Local tracking
+
+## Public Beta 5
+
+This release builds on the published Public Beta 4 source c30aea38f96226075488e007f5254fde9dcca287 and documentation c0a90de5f6388013e8e68bdb4c82c69328540907. It retains the same Aurora base c183118611db24481a8cf9bc40b55a8e9b50fe2b. No upstream merge or external tracking service was introduced. The historical integration record follows.
+
+- Local controller arms, optical hand poses and per-side calibration use the renderer’s existing predicted frame and avatar skeleton. The wrist switches both sources. Bare-hand actions start off and use a separate permission from avatar pose sampling. Runtime support and limitations are described in Known-Issues.md.
+- Input changes, seated camera alignment and notification dismissal are separate from the product resources and documentation. The public beta keeps the existing profile namespace. Settings absent in older profiles receive defaults. Back up a profile before switching versions.
+- AI-assisted development included implementation, test fixtures and documentation. Physical device acceptance belongs to the tested build. Review the release notes and tester checklist for manual steps. The original Aurora authors and dependencies retain their respective attribution.
+
+---
+
 # Aurora integration · Lantern XR 10.8 Public Beta 4
 
 **30 December 2026** · Candidate for evaluation. No upstream submission.

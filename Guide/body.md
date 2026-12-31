@@ -16,7 +16,7 @@ Choose how much looking around should influence the avatar’s facing while stat
 
 ## Related instructions
 
-[Silence interruptions during a show](stage.md) · [Walk, run, turn and crouch](walk.md) · [Tell the boundary and portals apart](boundary.md)
+[Silence interruptions during a show](stage.md) · [Walk, run, turn and crouch](walk.md) · [Tell the boundary and portals apart](boundary.md) · [Move your hands without clicking](tracking.md)
 
 ---
 

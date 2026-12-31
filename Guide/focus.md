@@ -20,4 +20,4 @@ A flashing caret can remain visible even when another Windows application owns t
 
 ---
 
-← [Use a mouse and physical keyboard](mouse.md) · [All topics](README.md) · [Customize the wrist toolbar](wrist.md) →
+← [Use a mouse and physical keyboard](mouse.md) · [All topics](README.md) · [Move your hands without clicking](tracking.md) →

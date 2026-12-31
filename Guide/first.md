@@ -18,7 +18,7 @@ Try this while stationary. Have a keyboard nearby even if you use the controller
 
 ## Related instructions
 
-[Use the controller buttons](controls.md) · [Move, rotate and resize a panel](windows.md) · [Customize the wrist toolbar](wrist.md)
+[Use the controller buttons](controls.md) · [Move, rotate and resize a panel](windows.md) · [Customize the wrist toolbar](wrist.md) · [Move your hands without clicking](tracking.md)
 
 ---
 

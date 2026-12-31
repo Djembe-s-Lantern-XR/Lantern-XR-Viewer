@@ -1,6 +1,6 @@
 # Lantern XR privacy notice before download
 
-**Public Beta 4 · 30 December 2026**
+**Public Beta 5 · 30 December 2026**
 
 Read this notice before downloading. Lantern XR is maintained independently. For public, non-sensitive questions use [Lantern XR issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues). For confidential reports, see [Security and privacy](SECURITY.md). Do not post personal details. This software is not provided or supported by Linden Lab, the makers of Second Life.
 
@@ -17,6 +17,8 @@ Read this notice before downloading. Lantern XR is maintained independently. For
 The HTML handbook works offline. Searches and page changes are handled in this browser. Choosing an external link opens GitHub. Optional GIF searches contact the selected provider. Provider keys are stored as plain text in the local settings file. Never share this file or upload it to an issue.
 
 ## What stays on this computer
+
+Optional arm, wrist and finger tracking drives your local avatar. Lantern uses OpenXR poses and input source information on this PC. It does not send a joint stream to the grid or to other viewers. It stores your tracking choices and calibration in the public beta profile. Enabling hand interactions can cause ordinary viewer actions, such as sitting or clicking an object. Those actions follow the normal grid rules. Your headset and streaming runtime manage their own tracking and input.
 
 - The normal Windows profile uses **%APPDATA%\LanternXR-PublicBeta\LanternXR-PublicBeta\config** for preferences, account-related files, layouts, saved application selections, physical workspace and diagnostics. **%LOCALAPPDATA%\LanternXR-PublicBeta\LanternXR-PublicBeta** holds local data, cache, logs and Reports. Conversation history, downloaded files, snapshots and exports can also be stored elsewhere according to settings. Logs and crash files can include private names, content, locations, identifiers and paths. Treat them as sensitive.
 - Saving a password uses Windows credential storage under a separate beta service. Remembered MFA material, where supported, uses its own credential entry and expiry. Other viewers' credentials are not imported by the beta. The grid may retain sessions independently. Anyone with access to your unlocked account may be able to use a saved login. Avoid remembering credentials on shared computers.

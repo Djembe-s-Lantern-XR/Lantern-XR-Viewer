@@ -6,11 +6,11 @@ Lantern XR is an independent modification of Aurora Viewer for experimental use.
 
 **Release files and support**
 
-1. **Before installing**, read the [privacy notice](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.4/Privacy-Policy.md), [known issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.4/Known-Issues.md), [installation and removal guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.4/Installation-and-Removal.md) and [license information](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.4/Licensing.md). Read the supplied notices in the extracted install folder even if you are offline.
+1. **Before installing**, read the [privacy notice](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Privacy-Policy.md), [known issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Known-Issues.md), [installation and removal guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Installation-and-Removal.md) and [license information](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Licensing.md). Read the supplied notices in the extracted install folder even if you are offline.
 
 2. **Use your own account.** Do not share sign-in details or private app keys. Consider what a capture or a connected service can see. Only authorize trusted windows, objects, media and voice connections.
 
-3. **For matching source**, open the [Beta 4 release](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4) and choose `Lantern-XR-Corresponding-Source.zip`. The Viewer folder contains LANTERN-REVISION and build instructions in beta/README.md. See LICENSE, NOTICE.md, TRADEMARKS.md, THIRD-PARTY-LICENSES.md and Dependency-Notices.zip.
+3. **For matching source**, open the [release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.5) and choose `Lantern-XR-Corresponding-Source.zip`. The Viewer folder contains LANTERN-REVISION and build instructions in beta/README.md. See LICENSE, NOTICE.md, TRADEMARKS.md, THIRD-PARTY-LICENSES.md and Dependency-Notices.zip.
 
 4. **For help**, use the [public issue tracker](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues/new/choose). Never include account details or private logs. Visit SECURITY.md in the source repository for confidential reporting options.
 

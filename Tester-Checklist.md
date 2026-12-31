@@ -1,4 +1,11 @@
-# Public Beta 4 test card
+# Public Beta 5 test card
+
+## New in Beta 5
+
+- Test the three wrist shortcuts, including while Preferences is open. Use the mouse and then a real controller. Check Recenter, Apply and Cancel in docked and detached Preferences with a long tracking form.
+- With Input off, put controllers aside, type and pinch above an empty area. Fingers should animate in Hand joints mode without lasers, clicks, grabs, menus or movement. Try Input on over a harmless UI control and turn it off again. Check trigger release and pickup.
+- Try Controller and Animation. Set controllers down until they sleep, type again, and pick them back up. Test one side at a time, Auto, and loss of tracking. Confirm keyboard and mouse access.
+- Check seated first-person Recenter, Clear All with pending requests, wrist offsets, named layouts, desk alignment and a complete restart.
 
 Mark each line **Pass**, **Fail** or **Untested**. Record the version, desktop or VR and hardware. Keep real names and locations out of feedback.
 

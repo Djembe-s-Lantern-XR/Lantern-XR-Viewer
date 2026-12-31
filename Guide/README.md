@@ -1,10 +1,10 @@
 # Lantern XR • VR handbook
 
-**10.8 Public Beta 4 &nbsp; / &nbsp; Windows x64**
+**10.8 Public Beta 5 · Windows x64**
 
-[Download the searchable offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.4/Getting-Started.html) · [Release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4) · [Tester home](../README.md)
+[Search all 54 topics online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/) · [Download the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Getting-Started.html) · [Release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.5) · [Project home](../README.md)
 
-Open Getting-Started.html in your browser to search all 52 topics. On GitHub, choose a task below.
+**[Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Lantern-XR-Windows-x64.zip)** · [Before downloading](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Privacy-Policy.md)
 
 ## Start here
 
@@ -24,6 +24,8 @@ Open Getting-Started.html in your browser to search all 52 topics. On GitHub, ch
 
 ## Wrist and windows
 
+- [Move your hands without clicking](tracking.md)
+- [Set up hands and adjust your wrists](alignment.md)
 - [Customize the wrist toolbar](wrist.md)
 - [Move, rotate and resize a panel](windows.md)
 - [Choose what a window follows](pin.md)

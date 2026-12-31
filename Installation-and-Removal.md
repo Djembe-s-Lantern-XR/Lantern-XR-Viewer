@@ -4,10 +4,12 @@
 
 ## First installation
 
-1. Read the privacy notice on the [release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.4). This build is for 64-bit Windows.
+Upgrading from Public Beta 4 uses the same Public Beta profile. Close all viewers and make a private backup of both profile folders listed below first. Extract this release into a separate folder. Keep the earlier folder until you have checked your settings, desk alignment and controls. Private previews use a different profile.
+
+1. Read the privacy notice on the [release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.5). This build is for 64-bit Windows.
 2. Under **Assets**, download **Lantern-XR-Windows-x64.zip** and **SHA256SUMS.txt**. GitHub's generated source files do not include a ready-to-run viewer. For a rebuild, use **Lantern-XR-Corresponding-Source.zip**.
 3. Verify the download. In File Explorer open the folder containing both files, type `powershell` in the address bar and press Enter. Run `Get-FileHash -Algorithm SHA256 .\Lantern-XR-Windows-x64.zip | Format-List`. Compare all 64 characters against the Windows line in SHA256SUMS.txt. Stop on a mismatch.
-4. Right-click the ZIP, select **Extract All**, choose a new writable folder such as Documents\Lantern Beta 4 and open the extracted folder. Keep all its files together. Close any other running viewer first.
+4. Right-click the ZIP, select **Extract All**, choose a new writable folder such as Documents\Lantern Beta 5 and open the extracted folder. Keep all its files together. Close any other running viewer first.
 5. Read **START HERE.html**. Double-click **Start on Desktop.cmd** for a monitor or **Start in VR.cmd** for a headset. The **install** folder contains the optional **System Compatibility Check.cmd** tool. Windows may hide the .cmd ending. A 64-bit Windows PC and a compatible Vulkan graphics device and driver are required. The report tool also uses Windows .NET Framework and WMI. If a runtime library is missing, record its name and consult the maintainer. Never download individual DLLs from third-party sites.
 6. Confirm the title and version in About. Sign in yourself only if you choose to test online. Review the grid's terms and use your own MFA. A live transaction or inventory edit is real. To test VR, quit, connect your headset to the PC, start a working OpenXR runtime such as VDXR and use **Start in VR.cmd**. Without a compatible runtime use desktop. See General-and-VR.md.
 7. For a timed test open **install** and start **Start Performance Test.cmd**, then D for desktop or V for VR. After a session run **Collect Diagnostic Report.cmd**. Review the text locally. See Diagnostics.md before sharing.

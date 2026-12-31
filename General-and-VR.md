@@ -1,5 +1,9 @@
 # General and Quest testing
 
+## Local hands
+
+Look beside Recenter. The open hand turns on finger poses, the controller tracks physical grips, and X restores normal avatar animation. Leave Input off to move your fingers without clicking. Input on is optional. Choose Preferences → VR → Tracking to set the sides separately. Apply and Cancel are above the calibration controls. See the Tracking section in START HERE.html for setup and recovery.
+
 Open **START HERE.html** in the outer folder. Press **/** to search the full handbook. Hold **Y** for 1½ seconds or press **Shift+F8** for VR recovery.
 
 Work through one section at a time. Quit if uncomfortable or tracking is unreliable. Keep your guardian active and a physical keyboard within reach. Use a quiet, safe area for movement and only expendable items you own for building.

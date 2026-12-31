@@ -1,5 +1,9 @@
 # Known issues and testing boundaries
 
+## Local tracking and input
+
+Optical hands require usable joints from the runtime and an unobstructed view. Finger positions and thumb bends vary by avatar and attachment. First Person requires avatar visibility. Flycam uses normal animations. Bare-hand actions require runtime support. If a runtime identifies a pinch as a real controller or sends a Windows click, it can bypass source filtering. Without reliable source labels, selecting passive hands can also disable controller input on that side. Keep a mouse nearby. Try Controller on both sides and release all triggers. If necessary press Esc and change the settings on desktop. The wrist X selects animations, and does not close the toolbar.
+
 - Run one viewer at a time. A related Personal build lost its GPU device during concurrent graphics testing. The trigger remains uncertain. Aurora’s new ray-tracing memory fallback addresses a separate failure mode. Stop after a freeze and report the time, version, runtime and workload without private data.
 
 - This package still needs independent physical headset and live-grid testing. Curved Workspace depends on the active OpenXR runtime and layer budget. If the surface is unavailable or input feels offset, select Spatial Windows and report the runtime and symptoms.
