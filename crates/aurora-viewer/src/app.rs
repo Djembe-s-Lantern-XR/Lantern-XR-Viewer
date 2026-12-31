@@ -13884,7 +13884,7 @@ impl App {
         } else {
             [false; 2]
         };
-        if gfx.renderer.allow_optical_hands(optical) {
+        if gfx.renderer.allow_optical_hands(optical, arms.hand_interactions) {
             self.vr_chat.hand_sources_changed(&gfx.window);
             self.scene.vr_arms = Default::default();
         }

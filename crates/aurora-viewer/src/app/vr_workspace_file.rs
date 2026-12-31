@@ -358,6 +358,8 @@ mod tests {
         ws.arms.wrist_pitch_deg = -65;
         ws.arms.source = [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints];
         ws.arms.fingers = true;
+        assert!(!ws.arms.hand_interactions);
+        ws.arms.hand_interactions = true;
         ws.arms.swivel = 75;
         ws.arms.hand_trim_deg = [[11, -13, 23], [-5, 33, 0]];
         ws.arms.finger_spread = 65;
@@ -374,7 +376,7 @@ mod tests {
             saved.arms.source,
             [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints]
         );
-        assert!(saved.arms.fingers);
+        assert!(saved.arms.fingers && saved.arms.hand_interactions);
         std::fs::remove_file(path).unwrap();
     }
 

@@ -141,9 +141,11 @@ pub struct SpatialFrame {
     pub rebased: bool,
 }
 
+pub(crate) const HAND_ACTIONS: u8 = 1 << 2;
+
 pub(crate) struct Control {
     spatial: Mutex<Vec<SpatialFrame>>,
-    /// One bit per side. Zero denies optical input at startup.
+    /// Bits 0 and 1 request poses. Bit 2 separately permits bare-hand actions.
     pub(crate) optical_hands: AtomicU8,
     wanted: AtomicBool,
     state: AtomicU8,
@@ -224,8 +226,9 @@ impl Control {
     pub fn take_spatial(&self) -> Vec<SpatialFrame> {
         self.spatial.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
     }
-    pub fn allow_optical_hands(&self, sides: [bool; 2]) -> bool {
-        let mask = u8::from(sides[0]) | (u8::from(sides[1]) << 1);
+    pub fn allow_optical_hands(&self, sides: [bool; 2], interactions: bool) -> bool {
+        let poses = u8::from(sides[0]) | (u8::from(sides[1]) << 1);
+        let mask = if interactions && poses != 0 { poses | HAND_ACTIONS } else { poses };
         if self.optical_hands.load(Ordering::Acquire) == mask {
             return false;
         }
@@ -449,13 +452,17 @@ fn vr_spatial_controller_queue_preserves_short_taps_and_clears_on_focus_loss() {
         sampled: std::time::Instant::now(),
         rebased: false,
     };
-    assert!(control.allow_optical_hands([true, false]));
+    assert!(control.allow_optical_hands([true, false], true));
     frame.hands[0].trigger = 1.;
+    control.push_spatial(frame, 1 | HAND_ACTIONS);
+    assert!(control.allow_optical_hands([true, false], false));
+    control.push_spatial(frame, 1 | HAND_ACTIONS); // An in-flight press while disabling interactions.
+    assert!(control.take_spatial().is_empty());
     control.push_spatial(frame, 1);
-    assert!(control.allow_optical_hands([false, false]));
+    assert!(control.allow_optical_hands([false, false], false));
     control.push_spatial(frame, 1); // Old-policy frame still in flight during Apply.
     assert!(control.take_spatial().is_empty());
-    assert!(!control.allow_optical_hands([false, false]));
+    assert!(!control.allow_optical_hands([false, false], false));
     frame.hands[0].trigger = 0.;
     for t in [0., 1., 0.] {
         frame.hands[1].trigger = t;

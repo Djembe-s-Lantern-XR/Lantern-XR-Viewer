@@ -17,6 +17,12 @@ fn vr_offscreen_native_and_window_settings() {
     let ctx = egui::Context::default();
     theme.apply(&ctx, 1.);
     let _ = crate::ui::fonts::apply(&ctx, "Inter");
+    let mut arms = ArmSettings {
+        enabled: true,
+        source: [ArmSource::Joints; 2],
+        fingers: true,
+        ..Default::default()
+    };
     let mut draft = gear::Draft::sample();
     let mut icons = crate::ui::icons::Icons::load(&ctx, None);
     let mut opts = vr_workspace_file::Toolbar::default();
@@ -41,6 +47,7 @@ fn vr_offscreen_native_and_window_settings() {
     let view = tex.create_view(&Default::default());
     let mut time = 0.;
     for name in [
+        "tracking",
         "interface",
         "physical",
         "physical_confirm",
@@ -153,6 +160,15 @@ fn vr_offscreen_native_and_window_settings() {
                             ui.ctx().data_mut(|d| d.insert_temp(toolbar_preferences_id(), opts.clone()));
                             toolbar_preferences(ui, &palette);
                         }
+                        "tracking" => {
+                            let id = toolbar_preferences_id();
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(id, opts.clone());
+                                d.insert_temp(id.with("section"), 16usize);
+                                d.insert_temp(id.with("arms"), arms);
+                            });
+                            toolbar_preferences(ui, &palette);
+                        }
                         "wrist" => {
                             opts.wrist_preset();
                             let mut status = Status::default();
@@ -171,7 +187,7 @@ fn vr_offscreen_native_and_window_settings() {
                                 &status,
                             );
                             strip::bands(ui, &opts, &mut status, true);
-                            wrist_reset(ui, &opts);
+                            wrist_controls(ui, &opts, &mut arms);
                             let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., ui.min_rect().bottom() + 12.));
                             crate::ui::spatial_style::bezel(ui, &palette, frame, true, 1.);
                         }
@@ -199,7 +215,7 @@ fn vr_offscreen_native_and_window_settings() {
                             };
                             strip::bands(ui, &opts, &mut status, false);
                             toolbar_row(ui, &palette, &mut icons, &opts, &[], &status);
-                            wrist_reset(ui, &opts);
+                            wrist_controls(ui, &opts, &mut arms);
                             customize(ui, &mut opts);
                         }
                     });

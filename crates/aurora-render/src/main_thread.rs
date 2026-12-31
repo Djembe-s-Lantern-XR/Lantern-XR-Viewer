@@ -2133,8 +2133,8 @@ impl Renderer {
     pub fn vr_runtime_lost(&self) -> bool {
         self.vr.runtime_lost()
     }
-    pub fn allow_optical_hands(&self, sides: [bool; 2]) -> bool {
-        self.vr.allow_optical_hands(sides)
+    pub fn allow_optical_hands(&self, sides: [bool; 2], interactions: bool) -> bool {
+        self.vr.allow_optical_hands(sides, interactions)
     }
     pub fn take_vr_input(&self) -> Vec<crate::SpatialFrame> {
         self.vr.take_spatial()

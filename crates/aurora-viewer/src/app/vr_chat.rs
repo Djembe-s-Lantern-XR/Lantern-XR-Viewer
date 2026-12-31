@@ -2362,6 +2362,8 @@ impl State {
         let mut virtual_keys = Vec::new();
         let mut keyboard_closed = false;
         let mut toolbar_pick = None;
+        let original_arms = self.arm_settings();
+        let mut wrist_arms = original_arms;
         let editing_before = self.editing_physical();
         let windows_owner = self.apps_owned();
         #[cfg(windows)]
@@ -2764,7 +2766,7 @@ impl State {
                                         toolbar_pick = Some(command);
                                     }
                                     strip::bands(ui, &toolbar, &mut self.status, true);
-                                    if wrist_reset(ui, &toolbar) {
+                                    if wrist_controls(ui, &toolbar, &mut wrist_arms) {
                                         toolbar_pick = Some("xr_view_reset");
                                     }
                                 });
@@ -3129,6 +3131,15 @@ impl State {
         if let Some(t) = task {
             self.recover_task(window, t, &recovery_rows);
         }
+        if wrist_arms != original_arms
+            && let Some(workspace) = &mut self.workspace
+        {
+            workspace.arms = wrist_arms;
+            changed_toolbar = true;
+            if let Some(s) = self.surfaces.get_mut(&MANAGER) {
+                s.next = None;
+            }
+        }
         if changed_toolbar {
             if let Some(ws) = &self.workspace {
                 let _ = ws.write(&Self::workspace_path());
@@ -3416,7 +3427,12 @@ impl JointStatus {
 
 fn tracking_controls(ui: &mut egui::Ui, arms: &mut ArmSettings, status: JointStatus) {
     use aurora_i18n::tr;
-    ui.checkbox(&mut arms.enabled, tr!("ui-vr-apply-tracking"));
+    let master = ui.checkbox(&mut arms.enabled, tr!("ui-vr-apply-tracking"));
+    #[cfg(test)]
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(toolbar_preferences_id().with("tracking-master"), master.rect));
+    #[cfg(not(test))]
+    let _ = master;
     ui.label(tr!("ui-vr-arms-help"));
     if !arms.enabled {
         return;
@@ -3451,6 +3467,10 @@ fn tracking_controls(ui: &mut egui::Ui, arms: &mut ArmSettings, status: JointSta
             }
         });
     }
+    ui.add_enabled_ui(arms.needs_joints(), |ui| {
+        ui.checkbox(&mut arms.hand_interactions, tr!("ui-vr-hand-input"));
+    });
+    ui.label(tr!("ui-vr-hand-help"));
     ui.label(tr!("ui-vr-auto-help"));
     ui.separator();
     ui.checkbox(&mut arms.follow_arms, tr!("ui-vr-follow-arms"));
@@ -3604,6 +3624,28 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
             .ctx()
             .data_mut(|d| d.remove_temp::<Preview>(checkpoint))
             .and_then(|(saved, last)| (last == before).then_some(saved));
+        // A constant-height row keeps the source controls under the pointer
+        // when an edit starts. Keep the original footer for long calibration pages.
+        if section == 16 {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(tr!("ui-xr-tracking"));
+                let apply = ui.add_enabled(baseline.is_some(), egui::Button::new(tr!("common-apply")));
+                let cancel = ui.add_enabled(baseline.is_some(), egui::Button::new(tr!("common-cancel")));
+                #[cfg(test)]
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(id.with("tracking-apply"), apply.rect);
+                    d.insert_temp(id.with("tracking-cancel"), cancel.rect);
+                });
+                if apply.clicked() {
+                    baseline = None;
+                } else if cancel.clicked()
+                    && let Some(saved) = baseline.take()
+                {
+                    (toolbar, floor, arms) = saved;
+                }
+            });
+        }
+        let before = (toolbar.clone(), floor, arms);
         ui.push_id(section, |ui| match section {
             16 => {
                 let status = ui
@@ -3892,33 +3934,81 @@ fn customize(ui: &mut egui::Ui, toolbar: &mut vr_workspace_file::Toolbar) {
     }
 }
 
-fn wrist_reset(ui: &mut egui::Ui, toolbar: &vr_workspace_file::Toolbar) -> bool {
-    let mut clicked = false;
-    // Viewer origin only. Never gather windows or touch the physical reference.
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), 40.),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            let width = (210.0_f32 * toolbar.button_size.max(72.) / 96.)
-                .clamp(184., 280.)
-                .min(ui.available_width());
-            ui.add_space(((ui.available_width() - width) * 0.5).max(0.));
-            let text = egui::RichText::new(aurora_i18n::tr!("xr108-recenter")).size(19.).strong();
-            let button = if let Some(icon) = icon_texture(ui.ctx(), "focus-centered") {
-                egui::Button::image_and_text(egui::Image::new((icon.id(), egui::vec2(23., 23.))), text)
+// Keep camera recovery and tracking on a fixed row outside the configurable grid.
+// The wrist changes both sides. Preferences can still select Auto or mixed sources.
+fn wrist_controls(ui: &mut egui::Ui, toolbar: &vr_workspace_file::Toolbar, arms: &mut ArmSettings) -> bool {
+    use aurora_i18n::tr;
+    let mut reset = false;
+    let side = (toolbar.button_size * 0.55).clamp(42., 58.);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        let width = (ui.available_width() - 3. * side - 168.).clamp(152., 215.);
+        let space = ((ui.available_width() - width - 3. * side - 162.) * 0.5).max(0.);
+        ui.add_space(space);
+        let ctx = ui.ctx().clone();
+        let button = |asset, label: &'static str| {
+            let text = egui::RichText::new(label).size(17.).strong();
+            if let Some(icon) = icon_texture(&ctx, asset) {
+                egui::Button::image_and_text(egui::Image::new((icon.id(), egui::vec2(24., 24.))), text)
             } else {
                 egui::Button::new(text)
-            };
-            if ui
-                .add_sized([width, 38.], button)
-                .on_hover_text(aurora_i18n::tr!("xr108-recenter-help"))
-                .clicked()
-            {
-                clicked = true;
             }
-        },
-    );
-    clicked
+        };
+        let recenter = button("focus-centered", tr!("xr108-recenter"));
+        reset = ui
+            .add_sized([width, side], recenter)
+            .on_hover_text(tr!("xr108-recenter-help"))
+            .clicked();
+        ui.add_space(4.);
+        for (source, asset, tip) in [
+            (ArmSource::Joints, "hand-stop", tr!("ui-vr-wrist-hands")),
+            (ArmSource::Controller, "lx-controller", tr!("ui-vr-wrist-grips")),
+            (ArmSource::Animation, "x", tr!("ui-vr-wrist-animation")),
+        ] {
+            let active = if !arms.enabled {
+                source == ArmSource::Animation
+            } else {
+                arms.source == [source; 2]
+            };
+            let choice = icon_texture(ui.ctx(), asset).map_or_else(
+                || egui::Button::new(tip),
+                |tex| {
+                    egui::Button::image(egui::Image::new((tex.id(), egui::Vec2::splat(side * 0.64))).tint(ui.visuals().strong_text_color()))
+                },
+            );
+            let response = ui.add_sized([side, side], choice.selected(active)).on_hover_text(tip);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+            #[cfg(test)]
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(egui::Id::unique(("wrist-source", asset)), response.rect));
+            if response.clicked() {
+                arms.enabled = true;
+                arms.source = [source; 2];
+                if source != ArmSource::Animation {
+                    arms.follow_arms = true;
+                }
+                if source == ArmSource::Joints {
+                    arms.fingers = true;
+                }
+            }
+        }
+        ui.add_space(4.);
+        let optical = arms.needs_joints();
+        let on = optical && arms.hand_interactions;
+        let label = if on { tr!("ui-vr-hand-on") } else { tr!("ui-vr-hand-off") };
+        let toggle = button("hand-click", label).min_size(egui::vec2(130., side)).selected(on);
+        let response = ui
+            .add_enabled(optical, toggle)
+            .on_hover_text(tr!("ui-vr-hand-help"))
+            .on_disabled_hover_text(tr!("ui-vr-digit-help"));
+        #[cfg(test)]
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::unique(("wrist-source", "hand-click")), response.rect));
+        if response.clicked() {
+            arms.hand_interactions = !arms.hand_interactions;
+        }
+    });
+    reset
 }
 fn toolbar_row(
     ui: &mut egui::Ui,
@@ -4545,6 +4635,109 @@ pub(crate) fn cursor(ctx: &egui::Context, at: egui::Pos2) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tracking_frame(ctx: &egui::Context, click: Option<egui::Id>, mut render: impl FnMut(&mut egui::Ui)) {
+        let position = click.map(|id| ctx.data(|d| d.get_temp::<egui::Rect>(id)).unwrap().center());
+        for pressed in [true, false] {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., 720.))),
+                ..Default::default()
+            };
+            if let Some(pos) = position {
+                input.events = vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ];
+            }
+            crate::ui::login::test_output(ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| render(ui));
+            }));
+        }
+    }
+
+    #[test]
+    fn vr_tracking_apply_is_above_calibration_and_cancel_restores_the_applied_value() {
+        let ctx = egui::Context::default();
+        let id = toolbar_preferences_id();
+        let initial = ArmSettings {
+            enabled: true,
+            source: [ArmSource::Joints; 2],
+            fingers: true,
+            ..Default::default()
+        };
+        ctx.data_mut(|d| {
+            d.insert_temp(id, vr_workspace_file::Toolbar::default());
+            d.insert_temp(id.with("arms"), initial);
+            d.insert_temp(id.with("section"), 16usize);
+        });
+        let pass = |click| tracking_frame(&ctx, click, |ui| toolbar_preferences(ui, &crate::theme::Theme::default().palette()));
+        pass(None);
+        let apply = id.with("tracking-apply");
+        let master = id.with("tracking-master");
+        let rect = |key| ctx.data(|d| d.get_temp::<egui::Rect>(key)).unwrap();
+        let enabled = || ctx.data(|d| d.get_temp::<ArmSettings>(id.with("arms"))).unwrap().enabled;
+        let fixed = rect(apply);
+        assert!(fixed.bottom() < rect(master).top() && rect(master).bottom() < 720.);
+        pass(Some(master));
+        assert!(!enabled());
+        assert_eq!(fixed, rect(apply));
+        pass(Some(apply));
+        pass(Some(master));
+        assert!(enabled());
+        pass(Some(id.with("tracking-cancel")));
+        assert!(!enabled());
+    }
+
+    #[test]
+    fn vr_tracking_wrist_modes_clicks_and_calibration_are_independent() {
+        let ctx = egui::Context::default();
+        let toolbar = vr_workspace_file::Toolbar::default();
+        let mut arms = ArmSettings {
+            wrist_pitch_deg: -68,
+            hand_trim_deg: [[3, 7, 4], [-6, 5, 1]],
+            ..Default::default()
+        };
+        let original = arms;
+        let key = |asset: &'static str| egui::Id::unique(("wrist-source", asset));
+        let pass = |arms: &mut ArmSettings, click| {
+            tracking_frame(&ctx, click, |ui| {
+                assert!(!wrist_controls(ui, &toolbar, arms));
+            })
+        };
+        pass(&mut arms, None);
+        let mut edge = 0.;
+        for asset in ["hand-stop", "lx-controller", "x", "hand-click"] {
+            assert!(icon_texture(&ctx, asset).is_some());
+            let rect = ctx.data(|d| d.get_temp::<egui::Rect>(key(asset))).unwrap();
+            assert!(
+                rect.width() >= 40. && rect.height() >= 40. && rect.left() > edge && rect.right() <= 640.,
+                "{asset} {rect:?}"
+            );
+            edge = rect.right();
+        }
+        pass(&mut arms, Some(key("hand-stop")));
+        assert_eq!(arms.optical_hands(), [true; 2]);
+        assert!(arms.fingers && arms.follow_arms && !arms.hand_interactions);
+        for on in [true, false] {
+            pass(&mut arms, Some(key("hand-click")));
+            assert_eq!(arms.hand_interactions, on);
+            assert!(arms.needs_joints() && arms.fingers);
+        }
+        for (asset, mode) in [("lx-controller", ArmSource::Controller), ("x", ArmSource::Animation)] {
+            pass(&mut arms, Some(key(asset)));
+            assert_eq!(arms.source, [mode; 2]);
+            assert!(!arms.needs_joints());
+            pass(&mut arms, Some(key("hand-click")));
+            assert!(!arms.hand_interactions);
+        }
+        assert_eq!(arms.wrist_pitch_deg, original.wrist_pitch_deg);
+        assert_eq!(arms.hand_trim_deg, original.hand_trim_deg);
+    }
 
     #[test]
     fn vr_floor_reset_uses_native_preferences_and_leaves_toolbar_alone() {

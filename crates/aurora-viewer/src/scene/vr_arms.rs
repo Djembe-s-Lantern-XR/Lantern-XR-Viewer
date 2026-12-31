@@ -41,6 +41,8 @@ pub(crate) struct ArmSettings {
     pub swivel: u8,
     pub twist: u8,
     pub fingers: bool,
+    /// Bare hands may animate the avatar without owning any controller actions.
+    pub hand_interactions: bool,
 }
 
 impl Default for ArmSettings {
@@ -58,6 +60,7 @@ impl Default for ArmSettings {
             swivel: 58,
             twist: 55,
             fingers: false,
+            hand_interactions: false,
         }
     }
 }
