@@ -3629,8 +3629,11 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
         if section == 16 {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(tr!("ui-xr-tracking"));
-                let apply = ui.add_enabled(baseline.is_some(), egui::Button::new(tr!("common-apply")));
-                let cancel = ui.add_enabled(baseline.is_some(), egui::Button::new(tr!("common-cancel")));
+                // Hit testing uses the previous pass, when the change below may
+                // not yet have been observed. Keep both targets interactive.
+                let pending = baseline.is_some();
+                let apply = ui.add(egui::Button::new(tr!("common-apply")).selected(pending));
+                let cancel = ui.button(tr!("common-cancel"));
                 #[cfg(test)]
                 ui.ctx().data_mut(|d| {
                     d.insert_temp(id.with("tracking-apply"), apply.rect);
@@ -3645,7 +3648,8 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
                 }
             });
         }
-        let before = (toolbar.clone(), floor, arms);
+        // A cancellation above is the new starting point for this pass.
+        let before = if section == 16 { (toolbar.clone(), floor, arms) } else { before };
         ui.push_id(section, |ui| match section {
             16 => {
                 let status = ui
@@ -4687,6 +4691,8 @@ mod tests {
         assert!(!enabled());
         assert_eq!(fixed, rect(apply));
         pass(Some(apply));
+        type Values = (vr_workspace_file::Toolbar, FloorHeight, ArmSettings);
+        assert!(ctx.data(|d| d.get_temp::<(Values, Values)>(id.with("preview"))).is_none());
         pass(Some(master));
         assert!(enabled());
         pass(Some(id.with("tracking-cancel")));
