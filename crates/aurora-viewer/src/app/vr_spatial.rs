@@ -1101,6 +1101,14 @@ impl State {
             started: Instant::now(),
         });
     }
+    pub(in crate::app) fn hand_sources_changed(&mut self, window: &Window) {
+        if self.spatial.busy() {
+            self.release(window);
+        }
+        self.spatial.disconnect();
+        self.joint_status = Default::default();
+    }
+
     pub(in crate::app) fn spatial_input(
         &mut self,
         window: &Window,

@@ -69,7 +69,12 @@ impl ArmSettings {
     }
 
     pub(crate) fn needs_joints(self) -> bool {
-        self.enabled && (self.follow_arms || self.fingers) && self.source.iter().any(|s| matches!(s, Source::Auto | Source::Joints))
+        self.optical_hands().contains(&true)
+    }
+
+    pub(crate) fn optical_hands(self) -> [bool; 2] {
+        self.source
+            .map(|s| self.enabled && (self.follow_arms || self.fingers) && matches!(s, Source::Auto | Source::Joints))
     }
 }
 

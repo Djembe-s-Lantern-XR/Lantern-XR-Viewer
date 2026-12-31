@@ -1,22 +1,31 @@
-//! Optional XR_EXT_hand_tracking. Keep handles and raw locations on the
-//! session thread. The pose consumer receives only palm pose and segment directions.
-use crate::{JointFrame, JointHand, SpatialPose};
+//! Keep raw joints and tracker handles on the XR thread. A runtime may
+//! expose a bare hand as a Touch controller, complete with aim and trigger.
+//! On runtimes with EXT hand source selection, restricted sides request
+//! controller data only. Never send their joint locations to the viewer.
+use crate::{JointFrame, JointHand, SpatialPose, VrHand};
 use glam::{Mat3, Quat, Vec3};
 use openxr as xr;
+use std::ptr;
+use xr::sys::{self, HandTrackingDataSourceEXT as Source};
 
 pub(super) struct Trackers {
     supported: bool,
-    trackers: Option<[Option<xr::HandTracker>; 2]>,
+    source_selection: bool,
+    trackers: [Option<xr::HandTracker>; 2],
+    configured: [Option<bool>; 2],
     reported: u8,
 }
 
 impl Trackers {
     pub(super) fn new(instance: &xr::Instance, system: xr::SystemId) -> Self {
         let supported = instance.supports_hand_tracking(system).unwrap_or(false);
-        log::info!("OpenXR hand joints supported={supported}");
+        let source_selection = supported && instance.exts().ext_hand_tracking_data_source.is_some();
+        log::info!("OpenXR hand joints supported={supported} controller source filter={source_selection}");
         Self {
             supported,
-            trackers: None,
+            source_selection,
+            trackers: Default::default(),
+            configured: [None; 2],
             reported: 0,
         }
     }
@@ -26,41 +35,69 @@ impl Trackers {
         session: &xr::Session<super::GraphicsApi>,
         head: &xr::Space,
         time: xr::Time,
-        requested: bool,
+        optical_hands: u8,
         focused: bool,
+        actions: &mut [Permission; 2],
     ) -> JointFrame {
-        if !requested {
-            self.trackers = None;
+        if !focused {
+            *actions = [Permission(false); 2];
             return JointFrame::Off;
         }
         if !self.supported {
-            return JointFrame::Unavailable;
+            return if optical_hands == 0 {
+                JointFrame::Off
+            } else {
+                JointFrame::Unavailable
+            };
         }
-        if !focused {
+        let mut hands = [None; 2];
+        let mut available = false;
+        for (i, side) in [xr::Hand::LEFT, xr::Hand::RIGHT].into_iter().enumerate() {
+            let optical = optical_hands & (1 << i) != 0;
+            if self.configured[i] != Some(optical) {
+                // Release the previous handle before changing sources. Each
+                // side has its own lifetime, including failed creation.
+                self.trackers[i] = None;
+                self.configured[i] = Some(optical);
+                self.reported &= !(1 << i);
+                if optical || self.source_selection {
+                    let result = if optical {
+                        session.create_hand_tracker(side)
+                    } else {
+                        controller_tracker(session, side)
+                    };
+                    match result {
+                        Ok(handle) => self.trackers[i] = Some(handle),
+                        Err(e) => log::warn!("OpenXR tracker unavailable for {side:?}, optical={optical}: {e}"),
+                    }
+                }
+            }
+            if !optical {
+                if self.source_selection {
+                    let source = self.trackers[i].as_ref().and_then(|t| controller_source(session, head, time, t));
+                    actions[i] = Permission::controller(source);
+                }
+                continue;
+            }
+            if let Some(tracker) = self.trackers[i].as_ref() {
+                available = true;
+                if let Ok(Some(data)) = head.locate_hand_joints(tracker, time) {
+                    let tracked = xr::SpaceLocationFlags::POSITION_VALID | xr::SpaceLocationFlags::POSITION_TRACKED;
+                    let points = data.map(|j| {
+                        let p = j.pose.position;
+                        let v = Vec3::new(p.x, p.y, p.z);
+                        (j.location_flags.contains(tracked) && v.is_finite()).then_some(v)
+                    });
+                    hands[i] = retarget(&points, if i == 0 { 1.0 } else { -1.0 });
+                }
+            }
+        }
+        if optical_hands == 0 {
             return JointFrame::Off;
         }
-        let trackers = self.trackers.get_or_insert_with(|| {
-            [xr::Hand::LEFT, xr::Hand::RIGHT].map(|side| match session.create_hand_tracker(side) {
-                Ok(handle) => Some(handle),
-                Err(e) => {
-                    log::warn!("Optional OpenXR hand tracker unavailable for {side:?}: {e}");
-                    None
-                }
-            })
-        });
-        if trackers.iter().all(Option::is_none) {
+        if !available {
             return JointFrame::Unavailable;
         }
-        let hands = std::array::from_fn(|i| {
-            let data = head.locate_hand_joints(trackers[i].as_ref()?, time).ok()??;
-            let tracked = xr::SpaceLocationFlags::POSITION_VALID | xr::SpaceLocationFlags::POSITION_TRACKED;
-            let points = data.map(|j| {
-                let p = j.pose.position;
-                let v = Vec3::new(p.x, p.y, p.z);
-                (j.location_flags.contains(tracked) && v.is_finite()).then_some(v)
-            });
-            retarget(&points, if i == 0 { 1.0 } else { -1.0 })
-        });
         // Capability diagnostics once per side, never record poses.
         for (i, hand) in hands.iter().enumerate() {
             if let Some(hand) = hand
@@ -72,6 +109,88 @@ impl Trackers {
         }
         JointFrame::Sampling(hands)
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Permission(pub(super) bool);
+
+impl Permission {
+    fn controller(source: Option<Source>) -> Self {
+        Self(source == Some(Source::CONTROLLER))
+    }
+
+    // Treat an unconfirmed controller as tracking loss, never a deliberate
+    // button release. Don't even locate its grip, pointer or read a trigger.
+    pub(super) fn sample(self, read: impl FnOnce() -> VrHand) -> VrHand {
+        if self.0 { read() } else { VrHand::default() }
+    }
+}
+
+fn controller_tracker(session: &xr::Session<super::GraphicsApi>, hand: xr::Hand) -> xr::Result<xr::HandTracker> {
+    use sys::Handle as _;
+    let fp = session
+        .instance()
+        .exts()
+        .ext_hand_tracking
+        .as_ref()
+        .ok_or(sys::Result::ERROR_EXTENSION_NOT_PRESENT)?;
+    let mut requested = Source::CONTROLLER;
+    let source = sys::HandTrackingDataSourceInfoEXT {
+        ty: sys::HandTrackingDataSourceInfoEXT::TYPE,
+        next: ptr::null(),
+        requested_data_source_count: 1,
+        requested_data_sources: &mut requested,
+    };
+    let info = sys::HandTrackerCreateInfoEXT {
+        ty: sys::HandTrackerCreateInfoEXT::TYPE,
+        next: ptr::from_ref(&source).cast(),
+        hand,
+        hand_joint_set: sys::HandJointSetEXT::DEFAULT,
+    };
+    let mut handle = sys::HandTrackerEXT::NULL;
+    // SAFETY: both extensions are enabled, the chain and its single source
+    // live through the call. No UNOBSTRUCTED (optical) source is requested.
+    let result = unsafe { (fp.create_hand_tracker)(session.as_raw(), &info, &mut handle) };
+    if result != sys::Result::SUCCESS {
+        return Err(result);
+    }
+    // SAFETY: the new handle belongs to this session and ownership transfers once.
+    Ok(unsafe { xr::HandTracker::from_raw(session, handle) })
+}
+
+fn controller_source(
+    session: &xr::Session<super::GraphicsApi>,
+    head: &xr::Space,
+    time: xr::Time,
+    tracker: &xr::HandTracker,
+) -> Option<Source> {
+    let fp = session.instance().exts().ext_hand_tracking.as_ref()?;
+    let info = sys::HandJointsLocateInfoEXT {
+        ty: sys::HandJointsLocateInfoEXT::TYPE,
+        next: ptr::null(),
+        base_space: head.as_raw(),
+        time,
+    };
+    let mut state = sys::HandTrackingDataSourceStateEXT {
+        ty: sys::HandTrackingDataSourceStateEXT::TYPE,
+        next: ptr::null_mut(),
+        is_active: false.into(),
+        data_source: Source::from_raw(0),
+    };
+    // The API requires space for the default joint set even though we only
+    // need the source bit. No joint data from this call is read or retained.
+    let mut scratch = [xr::HandJointLocation::default(); xr::HAND_JOINT_COUNT];
+    let mut output = sys::HandJointLocationsEXT {
+        ty: sys::HandJointLocationsEXT::TYPE,
+        next: ptr::from_mut(&mut state).cast(),
+        is_active: false.into(),
+        joint_count: xr::HAND_JOINT_COUNT as u32,
+        joint_locations: scratch.as_mut_ptr(),
+    };
+    // SAFETY: controller_tracker chained the required source selection.
+    // Head and tracker belong to this session. All output storage is local.
+    let result = unsafe { (fp.locate_hand_joints)(tracker.as_raw(), &info, &mut output) };
+    (result == sys::Result::SUCCESS && bool::from(state.is_active)).then_some(state.data_source)
 }
 
 type Points = [Option<Vec3>; xr::HAND_JOINT_COUNT];
@@ -111,6 +230,31 @@ fn retarget(p: &Points, side: f32) -> Option<JointHand> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xr_hands_controller_filter_blocks_every_emulated_action_and_keeps_real_grips() {
+        let full = VrHand {
+            aim: Some(SpatialPose::default()),
+            grip: Some(SpatialPose::default()),
+            trigger: 1.,
+            squeeze: 1.,
+            stick: glam::Vec2::ONE,
+            thumb: true,
+            primary: true,
+            secondary: true,
+            menu: true,
+        };
+        for invalid in [None, Some(Source::UNOBSTRUCTED), Some(Source::from_raw(0))] {
+            let off = Permission::controller(invalid).sample(|| panic!("read a blocked hand"));
+            let on = Permission::controller(Some(Source::CONTROLLER)).sample(|| full);
+            assert!(off.aim.is_none() && off.grip.is_none());
+            assert_eq!((off.trigger, off.squeeze, off.stick), (0., 0., glam::Vec2::ZERO));
+            assert!(!(off.primary || off.secondary || off.thumb || off.menu));
+            assert!(on.aim.is_some() && on.grip.is_some());
+            assert_eq!((on.trigger, on.squeeze, on.stick), (1., 1., glam::Vec2::ONE));
+            assert!(on.primary && on.secondary && on.thumb && on.menu);
+        }
+    }
 
     fn sample() -> Points {
         let mut p = [None; xr::HAND_JOINT_COUNT];

@@ -329,6 +329,26 @@ fn step(t: &mut Tracker, f: &mut SpatialFrame, settings: ArmSettings) {
 }
 
 #[test]
+fn vr_arms_optical_permission_respects_each_source_and_the_master_switch() {
+    let mut s = ArmSettings {
+        enabled: true,
+        fingers: true,
+        ..Default::default()
+    };
+    for left in [Source::Controller, Source::Animation, Source::Auto, Source::Joints] {
+        for right in [Source::Controller, Source::Animation, Source::Auto, Source::Joints] {
+            s.source = [left, right];
+            assert_eq!(
+                s.optical_hands(),
+                s.source.map(|source| !matches!(source, Source::Controller | Source::Animation))
+            );
+        }
+    }
+    s.enabled = false;
+    assert_eq!(s.optical_hands(), [false; 2]);
+}
+
+#[test]
 fn controller_priority_per_side_handoff_pitch_isolation_and_lost_tracking() {
     let mut f = frame(Instant::now());
     let mut t = Tracker::default();

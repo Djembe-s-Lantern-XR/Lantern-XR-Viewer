@@ -95,7 +95,16 @@ impl Graphics {
         };
         extensions.khr_composition_layer_cylinder = available.khr_composition_layer_cylinder;
         extensions.ext_hand_tracking = available.ext_hand_tracking;
+        extensions.ext_hand_tracking_data_source = available.ext_hand_tracking && available.ext_hand_tracking_data_source;
         let attempt = match create(&extensions) {
+            Err(e) if extensions.ext_hand_tracking_data_source => {
+                log::warn!("OpenXR hand source selection rejected ({e}), retrying without source selection");
+                extensions.ext_hand_tracking_data_source = false;
+                create(&extensions)
+            }
+            result => result,
+        };
+        let attempt = match attempt {
             Err(e) if extensions.ext_hand_tracking => {
                 log::warn!("Optional OpenXR hand joints rejected ({e}), retrying without joints");
                 extensions.ext_hand_tracking = false;

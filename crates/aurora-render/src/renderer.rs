@@ -15813,13 +15813,14 @@ impl Backend {
         if !self.vr.wanted() {
             world.session.request_stop();
         }
+        let optical_hands = self.vr.optical_hands.load(std::sync::atomic::Ordering::Acquire);
         let frame = world.session.begin(
             &world.runtime,
             packet.params.view,
             packet.params.near,
             packet.params.vr_rig,
             packet.params.vr_revision,
-            self.vr.request_joints.load(std::sync::atomic::Ordering::Relaxed),
+            optical_hands,
         );
         let focused = world.session.focused
             && frame
@@ -15883,7 +15884,7 @@ impl Backend {
             let mut sample = eyes.spatial;
             sample.origin = packet.params.vr_origin;
             sample.revision = packet.params.vr_revision;
-            self.vr.push_spatial(sample);
+            self.vr.push_spatial(sample, optical_hands);
         }
         self.vr.set_focused(focused);
         self.vr.started();

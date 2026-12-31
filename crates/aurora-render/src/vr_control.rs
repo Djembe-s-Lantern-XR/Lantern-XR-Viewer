@@ -143,7 +143,8 @@ pub struct SpatialFrame {
 
 pub(crate) struct Control {
     spatial: Mutex<Vec<SpatialFrame>>,
-    pub(crate) request_joints: AtomicBool,
+    /// One bit per side. Zero denies optical input at startup.
+    pub(crate) optical_hands: AtomicU8,
     wanted: AtomicBool,
     state: AtomicU8,
     focused: AtomicBool,
@@ -159,7 +160,7 @@ impl Control {
     pub fn new(available: bool) -> Self {
         Self {
             spatial: Mutex::default(),
-            request_joints: AtomicBool::new(false),
+            optical_hands: AtomicU8::new(0),
             wanted: AtomicBool::new(false),
             focused: AtomicBool::new(false),
             head_pose: Mutex::new(None),
@@ -223,8 +224,24 @@ impl Control {
     pub fn take_spatial(&self) -> Vec<SpatialFrame> {
         self.spatial.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
     }
-    pub fn push_spatial(&self, mut frame: SpatialFrame) {
+    pub fn allow_optical_hands(&self, sides: [bool; 2]) -> bool {
+        let mask = u8::from(sides[0]) | (u8::from(sides[1]) << 1);
+        if self.optical_hands.load(Ordering::Acquire) == mask {
+            return false;
+        }
+        // Serialize this change with queue insertion, including an XR frame
+        // already being rendered under the previous source policy.
         if let Ok(mut queue) = self.spatial.lock() {
+            self.optical_hands.store(mask, Ordering::Release);
+            queue.clear();
+        }
+        true
+    }
+    pub fn push_spatial(&self, mut frame: SpatialFrame, sampled_mask: u8) {
+        if let Ok(mut queue) = self.spatial.lock() {
+            if self.optical_hands.load(Ordering::Acquire) != sampled_mask {
+                return;
+            }
             // Preserve short presses between viewer ticks. After a stall,
             // cancel captures instead of replaying stale actions.
             if queue.len() >= 32 || frame.rebased {
@@ -432,17 +449,25 @@ fn vr_spatial_controller_queue_preserves_short_taps_and_clears_on_focus_loss() {
         sampled: std::time::Instant::now(),
         rebased: false,
     };
+    assert!(control.allow_optical_hands([true, false]));
+    frame.hands[0].trigger = 1.;
+    control.push_spatial(frame, 1);
+    assert!(control.allow_optical_hands([false, false]));
+    control.push_spatial(frame, 1); // Old-policy frame still in flight during Apply.
+    assert!(control.take_spatial().is_empty());
+    assert!(!control.allow_optical_hands([false, false]));
+    frame.hands[0].trigger = 0.;
     for t in [0., 1., 0.] {
         frame.hands[1].trigger = t;
-        control.push_spatial(frame);
+        control.push_spatial(frame, 0);
     }
     let samples = control.take_spatial();
     assert_eq!(samples.iter().map(|f| f.hands[1].trigger).collect::<Vec<_>>(), vec![0., 1., 0.]);
-    control.push_spatial(frame);
+    control.push_spatial(frame, 0);
     control.set_focused(false);
     assert!(control.take_spatial().is_empty());
     for _ in 0..33 {
-        control.push_spatial(frame);
+        control.push_spatial(frame, 0);
     }
     let samples = control.take_spatial();
     assert_eq!(samples.len(), 1);

@@ -115,7 +115,7 @@ impl Actions {
         })
     }
 
-    pub(super) fn sample(&self, session: &xr::Session<GraphicsApi>, base: &xr::Space, time: xr::Time) -> [VrHand; 2] {
+    pub(super) fn sync(&self, session: &xr::Session<GraphicsApi>) -> bool {
         // Keep the positive SESSION_NOT_FOCUSED result that the Result<()> wrapper discards.
         let sets = [xr::ActiveActionSet::new(&self.set)];
         let info = xr::sys::ActionsSyncInfo {
@@ -128,13 +128,26 @@ impl Actions {
         let result = unsafe { (session.instance().fp().sync_actions)(session.as_raw(), &info) };
         use std::sync::atomic::Ordering::Relaxed;
         crate::XR_SYNC.store(result.into_raw(), Relaxed);
-        let mut mask = 0;
         if result != xr::sys::Result::SUCCESS {
             crate::XR_ACTIVE.store(0, Relaxed);
-            return Default::default();
+            return false;
         }
+        true
+    }
+
+    pub(super) fn sample(
+        &self,
+        session: &xr::Session<GraphicsApi>,
+        base: &xr::Space,
+        time: xr::Time,
+        permissions: [super::hands::Permission; 2],
+    ) -> [VrHand; 2] {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut mask = 0;
         let haptic = crate::vr_portal::HAPTIC.swap(0, Relaxed);
-        if let Some(&hand) = self.paths.get(haptic.wrapping_sub(1)) {
+        if let Some(&hand) = self.paths.get(haptic.wrapping_sub(1))
+            && permissions[haptic - 1].0
+        {
             let _ = self.buzz.apply_feedback(
                 session,
                 hand,
@@ -145,78 +158,80 @@ impl Actions {
             );
         }
         let hands = std::array::from_fn(|i| {
-            let hand = self.paths[i];
-            let pose = |action: &xr::Action<xr::Posef>, space: &xr::Space| {
-                if !action.is_active(session, hand).ok()? {
-                    return None;
+            permissions[i].sample(|| {
+                let hand = self.paths[i];
+                let pose = |action: &xr::Action<xr::Posef>, space: &xr::Space| {
+                    if !action.is_active(session, hand).ok()? {
+                        return None;
+                    }
+                    let loc = space.locate(base, time).ok()?;
+                    if !loc
+                        .location_flags
+                        .contains(xr::SpaceLocationFlags::POSITION_VALID | xr::SpaceLocationFlags::ORIENTATION_VALID)
+                    {
+                        return None;
+                    }
+                    if !loc
+                        .location_flags
+                        .contains(xr::SpaceLocationFlags::POSITION_TRACKED | xr::SpaceLocationFlags::ORIENTATION_TRACKED)
+                    {
+                        return None;
+                    }
+                    let p = transform(loc.pose);
+                    (p.position.is_finite() && p.rotation.is_finite()).then_some(p)
+                };
+                let pressed = |a: &xr::Action<bool>| a.state(session, hand).is_ok_and(|v| v.is_active && v.current_state);
+                let value = |a: &xr::Action<f32>| a.state(session, hand).ok().filter(|v| v.is_active).map_or(0., |v| v.current_state);
+                let stick = self
+                    .stick
+                    .state(session, hand)
+                    .ok()
+                    .filter(|s| s.is_active)
+                    .map(|s| Vec2::new(s.current_state.x, s.current_state.y))
+                    .filter(|v| v.is_finite())
+                    .unwrap_or_default();
+                // An inactive action is a loss of input, not a button-up.
+                // A stale aim must not commit a pending inventory drop.
+                let select = self.select.state(session, hand).ok().filter(|v| v.is_active);
+                let trigger = self
+                    .trigger
+                    .state(session, hand)
+                    .ok()
+                    .filter(|v| v.is_active && v.current_state.is_finite());
+                if select.is_some() || trigger.is_some() {
+                    mask |= 1 << i;
                 }
-                let loc = space.locate(base, time).ok()?;
-                if !loc
-                    .location_flags
-                    .contains(xr::SpaceLocationFlags::POSITION_VALID | xr::SpaceLocationFlags::ORIENTATION_VALID)
-                {
-                    return None;
+                if self.aim.is_active(session, hand).unwrap_or(false) {
+                    mask |= 4 << i;
                 }
-                if !loc
-                    .location_flags
-                    .contains(xr::SpaceLocationFlags::POSITION_TRACKED | xr::SpaceLocationFlags::ORIENTATION_TRACKED)
-                {
-                    return None;
-                }
-                let p = transform(loc.pose);
-                (p.position.is_finite() && p.rotation.is_finite()).then_some(p)
-            };
-            let pressed = |a: &xr::Action<bool>| a.state(session, hand).is_ok_and(|v| v.is_active && v.current_state);
-            let value = |a: &xr::Action<f32>| a.state(session, hand).ok().filter(|v| v.is_active).map_or(0., |v| v.current_state);
-            let stick = self
-                .stick
-                .state(session, hand)
-                .ok()
-                .filter(|s| s.is_active)
-                .map(|s| Vec2::new(s.current_state.x, s.current_state.y))
-                .filter(|v| v.is_finite())
-                .unwrap_or_default();
-            // An inactive action is a loss of input, not a button-up.
-            // A stale aim must not commit a pending inventory drop.
-            let select = self.select.state(session, hand).ok().filter(|v| v.is_active);
-            let trigger = self
-                .trigger
-                .state(session, hand)
-                .ok()
-                .filter(|v| v.is_active && v.current_state.is_finite());
-            if select.is_some() || trigger.is_some() {
-                mask |= 1 << i;
-            }
-            if self.aim.is_active(session, hand).unwrap_or(false) {
-                mask |= 4 << i;
-            }
-            let aim = if select.is_some() || trigger.is_some() {
-                pose(&self.aim, &self.spaces[i][0])
-            } else {
-                None
-            };
-            let grip = pose(&self.grip, &self.spaces[i][1]);
-            if aim.is_some() {
-                mask |= 16 << i;
-            }
-            if grip.is_some() {
-                mask |= 64 << i;
-            }
-            VrHand {
-                aim,
-                grip,
-                trigger: if select.is_some_and(|s| s.current_state) {
-                    1.
+                let aim = if select.is_some() || trigger.is_some() {
+                    pose(&self.aim, &self.spaces[i][0])
                 } else {
-                    trigger.map_or(0., |t| t.current_state)
-                },
-                squeeze: value(&self.squeeze),
-                stick,
-                thumb: pressed(&self.thumb),
-                primary: pressed(&self.primary),
-                secondary: pressed(&self.secondary),
-                menu: pressed(&self.menu),
-            }
+                    None
+                };
+                let grip = pose(&self.grip, &self.spaces[i][1]);
+                if aim.is_some() {
+                    mask |= 16 << i;
+                }
+                if grip.is_some() {
+                    mask |= 64 << i;
+                }
+                VrHand {
+                    aim,
+                    grip,
+                    trigger: if select.is_some_and(|s| s.current_state) {
+                        1.
+                    } else {
+                        trigger.map_or(0., |t| t.current_state)
+                    },
+                    squeeze: value(&self.squeeze),
+                    stick,
+                    thumb: pressed(&self.thumb),
+                    primary: pressed(&self.primary),
+                    secondary: pressed(&self.secondary),
+                    menu: pressed(&self.menu),
+                }
+            })
         });
         crate::XR_ACTIVE.store(mask, Relaxed);
         hands

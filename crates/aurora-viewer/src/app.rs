@@ -13874,17 +13874,22 @@ impl App {
             self.ime_preedit = false;
         }
         let navigating = self.vr_chat.mode() == vr_input::Mode::Navigation;
-        let samples = gfx.renderer.take_vr_input();
         let focused = ready && self.vr_focused && !self.exit_prompt.open;
+        let arms = self.vr_chat.arm_settings();
+        let optical = if matches!(
+            self.vr_mode,
+            Some(crate::camera::VrView::FirstPerson | crate::camera::VrView::Avatar)
+        ) {
+            arms.optical_hands()
+        } else {
+            [false; 2]
+        };
+        if gfx.renderer.allow_optical_hands(optical) {
+            self.vr_chat.hand_sources_changed(&gfx.window);
+            self.scene.vr_arms = Default::default();
+        }
+        let samples = gfx.renderer.take_vr_input();
         if self.vr_mode.is_some() {
-            let arms = self.vr_chat.arm_settings();
-            gfx.renderer.request_hand_joints(
-                arms.needs_joints()
-                    && matches!(
-                        self.vr_mode,
-                        Some(crate::camera::VrView::FirstPerson | crate::camera::VrView::Avatar)
-                    ),
-            );
             self.vr_chat.observe_joints(samples.last(), focused);
             self.scene.vr_arms.update(
                 samples.last(),

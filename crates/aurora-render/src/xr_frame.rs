@@ -450,7 +450,7 @@ impl Session {
         near: f32,
         rig_mode: crate::stereo_view::RigMode,
         revision: u64,
-        request_joints: bool,
+        optical_hands: u8,
     ) -> Result<Option<Eyes>> {
         let mut event_buffer = xr::EventDataBuffer::new();
         loop {
@@ -685,12 +685,10 @@ impl Session {
         }
         let rebased = self.room.is_none();
         let room = *self.room.get_or_insert(current);
-        let hands = self
+        let actions = self
             .actions
             .as_ref()
-            .filter(|_| self.focused && tracked)
-            .map(|actions| actions.sample(&self.session, &self.head, frame.predicted_display_time))
-            .unwrap_or_default();
+            .filter(|actions| self.focused && tracked && actions.sync(&self.session));
         let time = frame.predicted_display_time;
         let t = &mut self.tracking;
         t.stage = self.stage.is_some();
@@ -728,15 +726,25 @@ impl Session {
         if let Some(h) = t.head {
             self.local_from_base = current.compose(h.inverse())
         }
+        let mut permissions = [hands::Permission(true); 2];
+        let joints = self.joints.sample(
+            &self.session,
+            &self.head,
+            time,
+            optical_hands,
+            self.focused && tracked && !rebased,
+            &mut permissions,
+        );
+        let hands = actions
+            .map(|actions| actions.sample(&self.session, &self.head, time, permissions))
+            .unwrap_or_default();
         let spatial = crate::SpatialFrame {
             tracking: *t,
             world_from_head: anchor.world_from_pose(pose(head.pose)).ok_or("Invalid tracked head transform")?,
             origin: None,
             revision: 0,
             hands,
-            joints: self
-                .joints
-                .sample(&self.session, &self.head, time, request_joints, self.focused && tracked && !rebased),
+            joints,
             head: room.inverse().compose(current),
             sampled: std::time::Instant::now(),
             rebased,
