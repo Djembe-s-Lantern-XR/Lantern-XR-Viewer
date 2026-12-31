@@ -4,7 +4,7 @@
 
 [Search all 54 topics online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/) · [Download the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.6/Getting-Started.html) · [Release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.6) · [Project home](../README.md)
 
-**[Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.6/Lantern-XR-Setup-x64.msi)** · [Before downloading](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Privacy-Policy.md)
+**[Click here to download the Lantern XR Windows installer](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.6/Lantern-XR-Setup-x64.msi)** · [Before downloading](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Privacy-Policy.md)
 
 ## Start here
 

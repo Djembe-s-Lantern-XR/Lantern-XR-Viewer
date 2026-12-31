@@ -6,11 +6,11 @@ You can use the same viewer on a monitor and in a headset. It waits for you to c
 
 **Downloads → Windows Installer**
 
-1. **Installer.** Close other viewers and back up your public beta profile. Run the verified MSI. This installs for your Windows account. Double-click **Lantern XR Public Beta** on your desktop. The offline guide is `Getting-Started.html` in the program folder.
+1. **Installer.** Close other viewers and back up your public beta profile. Double-click `Lantern-XR-Setup-x64.msi` in Downloads. Follow the installer and choose **Finish**. This installs for your Windows account. Double-click **Lantern XR Public Beta** on your desktop. The offline guide is `Getting-Started.html` in the program folder.
 
     `%LOCALAPPDATA%\Programs\Lantern XR Public Beta`
 
-2. **Portable alternative.** Right-click the verified Windows ZIP, choose **Extract All** into a new folder, then double-click `Start Lantern XR.cmd`. Keep the install folder beside it. For help open `START HERE.html`.
+2. **Optional portable version.** Right-click the Windows ZIP, choose **Extract All** into a new folder, then double-click `Start Lantern XR.cmd`. Keep the install folder beside it. For help open `START HERE.html`.
 
 3. **Check the build.** In About, look for `10.8.0-beta.6` with a build suffix. Activate the viewer after any prompts. Use the **VR** button after sign-in for a headset or stay in desktop mode.
 

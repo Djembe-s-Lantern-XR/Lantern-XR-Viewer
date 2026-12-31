@@ -6,7 +6,7 @@ Lantern XR is an independent modification of Aurora Viewer for experimental use.
 
 **Release files and support**
 
-1. **Before installing**, read the [privacy notice](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Privacy-Policy.md), [known issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Known-Issues.md), [installation and removal guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Installation-and-Removal.md) and [license information](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Licensing.md). Read the supplied notices in the extracted install folder even if you are offline.
+1. **Before installing**, read the [privacy notice](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Privacy-Policy.md), [known issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Known-Issues.md), [installation and removal guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/main/Installation-and-Removal.md) and [license information](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Licensing.md). Read the supplied notices in the extracted install folder even if you are offline.
 
 2. **Use your own account.** Do not share sign-in details or private app keys. Consider what a capture or a connected service can see. Only authorize trusted windows, objects, media and voice connections.
 
