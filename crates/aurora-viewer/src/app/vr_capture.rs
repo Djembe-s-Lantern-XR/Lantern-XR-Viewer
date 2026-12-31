@@ -906,6 +906,23 @@ impl ReturnKey {
 }
 use aurora_render::xr_share::{Bridge, CaptureDevice, Sample};
 
+pub(super) enum Transport {
+    Native(CaptureDevice),
+    Staged(CaptureDevice),
+}
+
+// Keep the original CPU upload available for a process-local rollback.
+fn staged_cpu_upload(value: Option<&str>) -> bool {
+    matches!(value, None | Some("1"))
+}
+
+pub(super) fn transport(device: &CaptureDevice, cpu: bool) -> Option<Transport> {
+    if !cpu {
+        return Some(Transport::Native(device.clone()));
+    }
+    staged_cpu_upload(std::env::var("LANTERN_XR_CPU_UPLOAD").ok().as_deref()).then(|| Transport::Staged(device.clone()))
+}
+
 struct Shared {
     bridge: Bridge,
     texture: ID3D11Texture2D,
@@ -1006,7 +1023,7 @@ pub(super) struct Capture {
 }
 
 impl Capture {
-    pub(super) fn start(choice: Choice, settings: Settings, gpu: Option<CaptureDevice>) -> std::io::Result<Self> {
+    pub(super) fn start(choice: Choice, settings: Settings, gpu: Option<Transport>) -> std::io::Result<Self> {
         let latest = Latest::default();
         let busy = Arc::new(Mutex::new(None));
         let timing = busy.clone();
@@ -1062,7 +1079,7 @@ fn run(
     latest: &Latest,
     stop: &AtomicBool,
     settings: Settings,
-    mut gpu: Option<CaptureDevice>,
+    transport: Option<Transport>,
     busy: &Mutex<Option<Instant>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // Keep one process-lifetime MTA reference. WGC has asynchronous workers:
@@ -1106,6 +1123,11 @@ fn run(
     let runtime: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
     let format = DirectXPixelFormat::B8G8R8A8UIntNormalized;
     let interval = Duration::from_secs_f64(1. / settings.hz.clamp(5, 60) as f64);
+    let (mut gpu, mut uploads) = match transport {
+        Some(Transport::Native(device)) => (Some(device), None),
+        Some(Transport::Staged(device)) => (None, Some(aurora_render::xr_share::Uploads::new(device))),
+        None => (None, None),
+    };
     let mut owned: Option<ID3D11Texture2D> = None;
     let mut last_extent = [0usize; 2];
     let mut staging: Option<ID3D11Texture2D> = None;
@@ -1131,10 +1153,19 @@ fn run(
         if extent.iter().any(|d| *d == 0 || *d > 8192) {
             return Err("invalid capture size".into());
         }
+        let direct = uploads.as_ref().is_some_and(|pool| pool.supports(extent));
         if last_extent != extent {
-            desc.Usage = d3d::D3D11_USAGE_DEFAULT;
-            desc.BindFlags = d3d::D3D11_BIND_SHADER_RESOURCE.0 as _;
-            desc.CPUAccessFlags = 0;
+            // The first private copy can itself be the readback texture.
+            // Never keep a WGC frame or DXGI lease across Map.
+            if direct {
+                desc.Usage = d3d::D3D11_USAGE_STAGING;
+                desc.BindFlags = 0;
+                desc.CPUAccessFlags = d3d::D3D11_CPU_ACCESS_READ.0 as u32;
+            } else {
+                desc.Usage = d3d::D3D11_USAGE_DEFAULT;
+                desc.BindFlags = d3d::D3D11_BIND_SHADER_RESOURCE.0 as _;
+                desc.CPUAccessFlags = 0;
+            }
             desc.MiscFlags = 0;
             unsafe { device.CreateTexture2D(&desc, None, Some(&mut owned))? };
             staging = None;
@@ -1174,7 +1205,18 @@ fn run(
             }
         }
         if sample.is_none() {
+            let upload = if let Some(pool) = uploads.as_mut().filter(|_| direct) {
+                let Some(upload) = pool.acquire(extent) else {
+                    skipped += 1;
+                    *busy.lock().unwrap() = None;
+                    return Ok(());
+                };
+                Some((pool, upload))
+            } else {
+                None
+            };
             let staging = match staging.as_ref() {
+                _ if direct => &source,
                 Some(staging) => staging,
                 None => {
                     let mut desc = d3d::D3D11_TEXTURE2D_DESC::default();
@@ -1187,7 +1229,9 @@ fn run(
                     staging.as_ref().ok_or("No capture readback texture")?
                 }
             };
-            unsafe { context.CopyResource(staging, &source) };
+            if !direct {
+                unsafe { context.CopyResource(staging, &source) };
+            }
             let mut map = d3d::D3D11_MAPPED_SUBRESOURCE::default();
             unsafe { context.Map(staging, 0, d3d::D3D11_MAP_READ, 0, Some(&mut map))? };
             let width = extent[0];
@@ -1196,13 +1240,20 @@ fn run(
                 unsafe { context.Unmap(staging, 0) };
                 return Err("Invalid desktop capture row layout".into());
             }
-            let mut pixels = Vec::with_capacity(width * height);
-            for y in 0..height {
-                let row = unsafe { std::slice::from_raw_parts(map.pData.cast::<u8>().add(y * map.RowPitch as usize), width * 4) };
-                pixels.extend(row.as_chunks::<4>().0.iter().map(|p| egui::Color32::from_rgb(p[2], p[1], p[0])));
+            // SAFETY: the mapping stays live through both synchronous paths.
+            // Read only the active columns, never the driver row padding.
+            let row = |y: usize| unsafe { std::slice::from_raw_parts(map.pData.cast::<u8>().add(y * map.RowPitch as usize), width * 4) };
+            if let Some((pool, upload)) = upload {
+                sample = pool.fill(upload, row);
+            }
+            if sample.is_none() {
+                let mut pixels = Vec::with_capacity(width * height);
+                for y in 0..height {
+                    pixels.extend(row(y).as_chunks::<4>().0.iter().map(|p| egui::Color32::from_rgb(p[2], p[1], p[0])));
+                }
+                image = Some(egui::ColorImage::new([width, height], pixels));
             }
             unsafe { context.Unmap(staging, 0) };
-            image = Some(egui::ColorImage::new([width, height], pixels));
         }
         let processed = Instant::now();
         let transfer_ms = (processed.duration_since(acquired).as_secs_f64() * 1000. - sync_ms).max(0.);
@@ -1363,6 +1414,13 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn beta6_staged_upload_default_and_rollback() {
+        assert!(staged_cpu_upload(None));
+        assert!(staged_cpu_upload(Some("1")));
+        assert!(!staged_cpu_upload(Some("0")));
+        assert!(!staged_cpu_upload(Some("invalid")));
+    }
     #[test]
     fn vr_desktop_negative_origin_and_resize_guard() {
         let m = Display {

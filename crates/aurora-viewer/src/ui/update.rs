@@ -411,7 +411,7 @@ fn hero(ui: &egui::Ui, p: &Palette, logo: Option<&egui::TextureHandle>, rect: Re
     }
     let name = line(
         &painter,
-        "Lantern XR Public Beta 5".to_owned(),
+        "Lantern XR Public Beta 6".to_owned(),
         name_size,
         rect.right() - pad - left,
         p.ink,

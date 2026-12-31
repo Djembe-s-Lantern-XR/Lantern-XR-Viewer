@@ -222,6 +222,12 @@ impl ContentsCopies {
 }
 
 impl App {
+    pub(super) fn contents_copy_question(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
+        if let Some(confirm) = ui::object_actions::confirm_copy(ctx, p, &mut self.contents_copies.confirm) {
+            self.contents_copy_confirmed(confirm);
+        }
+    }
+
     /// Removes items listed in the Open window (asked or confirmed):
     /// `contents_delete::delete_open_now`, then the window's selection
     /// empties, only now, so a Cancel keeps it, as in Firestorm.

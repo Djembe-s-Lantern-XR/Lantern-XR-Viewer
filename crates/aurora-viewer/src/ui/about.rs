@@ -136,7 +136,7 @@ pub fn release_notes(version: &str) -> Option<String> {
 /// its English labels).
 pub fn copy_text(sections: &[Section]) -> String {
     let version = aurora_version::version();
-    let mut out = format!("Lantern XR Public Beta 5 {version}\n");
+    let mut out = format!("Lantern XR Public Beta 6 {version}\n");
     if let Some(url) = release_notes(version) {
         out.push_str(&format!("Release notes: {url}\n"));
     }
@@ -570,7 +570,7 @@ mod tests {
         ];
         let text = copy_text(&sections);
         let blocks: Vec<&str> = text.split("\n\n").collect();
-        assert!(blocks[0].starts_with(&format!("Lantern XR Public Beta 5 {}", aurora_version::version())));
+        assert!(blocks[0].starts_with(&format!("Lantern XR Public Beta 6 {}", aurora_version::version())));
         assert_eq!(
             blocks[1],
             format!(

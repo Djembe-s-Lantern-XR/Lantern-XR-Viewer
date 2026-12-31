@@ -1,3 +1,13 @@
+# Public Beta 6 · Desktop-first startup and capture
+
+Derived from Aurora Viewer v0.9.16-beta.20261231.1 at 85611f5b26ad70aefcb52f5008f4b75f2f3f481d, including v0.9.16-beta.20261230.2 at a80492f7b2723d1e532cec8dfa0ddc99b3133ac0. Both original histories are retained. The integration keeps a single Windows stack reservation, existing profile isolation and both sets of localization keys. The dependency lock is unchanged from Beta 5.
+
+- General VR changes include separate object confirmation panels, Avatar camera orbit and presets. Native actions still determine permissions and confirmation requirements.
+- Capture changes prepare CPU Compatibility uploads on the capture worker. Bounded staging slots avoid waiting for the consumer. The older upload path remains available with LANTERN_XR_CPU_UPLOAD=0. Local rehearsal metrics include frame waits and pose costs. No avatar scheduling experiment is enabled.
+- The --vr-ready switch prepares an XR-capable device while waiting for explicit user entry. The older --vr startup path remains separate. Both use the existing runtime failure guard.
+- Distribution changes include an optional per-user Windows Installer package, one shortcut and a portable ZIP. They do not change the public beta profile, runtime registration, driver settings or the official viewer.
+- AI assistance was used for implementation, release tooling and documentation. These are independent experimental changes. No upstream acceptance is implied.
+
 # Public Beta 5 · Local tracking
 
 ## Public Beta 5

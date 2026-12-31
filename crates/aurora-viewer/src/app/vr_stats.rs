@@ -103,6 +103,12 @@ impl Timing {
         );
         let cpu = Cpu::read(slots);
         let usage = cpu.usage(&self.cpu, elapsed);
+        if record {
+            cpu.append_workers(&self.cpu, elapsed, slots, &mut self.line);
+            if let Some(memory) = crate::sys_probe::process_memory() {
+                self.line += &format!(" resident_mib={} private_mib={}", memory.working_set >> 20, memory.private >> 20);
+            }
+        }
         self.cpu = cpu;
         if self.last_query.is_none_or(|v| v.elapsed().as_secs() >= 3) {
             self.last_query = Some(now);
@@ -157,8 +163,24 @@ impl Timing {
             ms(&xr::POSES_US, main),
             ms(&xr::UI_US, main)
         );
+        let eyes = xr::SHADE_FRAMES.swap(0, Relaxed) * 2;
+        let shaded = xr::SHADE_EYES.swap(0, Relaxed);
+        let wait = ms(&xr::RENDER_WAIT_US, main);
+        let palettes = xr::PALETTE_BYTES.swap(0, Relaxed);
+        let records = xr::RECORD_BYTES.swap(0, Relaxed);
         if record {
             use std::fmt::Write;
+            let tier = ["custom", "saved", "potato", "low", "medium", "high", "deluxe"]
+                .get(xr::QUALITY.load(Relaxed) as usize)
+                .unwrap_or(&"unknown");
+            let config = xr::EFFECTS.load(Relaxed);
+            let _ = write!(
+                self.line,
+                " quality={tier} shade_eyes={shaded}/{eyes} wait_render_ms={wait:.3} palette_bytes={palettes} record_bytes={records} auto_scale={} dlss_config={} fsr_quality={}",
+                config & 1,
+                config >> 1 & 1,
+                config >> 2
+            );
             for (name, value) in [
                 ("prep_ms", ms(&xr::PREP_US, main)),
                 ("owner_ms", ms(&xr::OWNER_US, main)),
@@ -191,6 +213,12 @@ impl Timing {
                 ("draw", &xr::DRAW),
                 ("shadow", &xr::SHADOW),
                 ("preset", &xr::PRESET),
+                ("aa_config", &xr::CONFIG_AA),
+                ("scale_config", &xr::SCALE),
+                ("eye_width", &xr::EYE_WIDTH),
+                ("eye_height", &xr::EYE_HEIGHT),
+                ("eye_samples", &xr::EYE_SAMPLES),
+                ("mirror", &xr::MIRRORED),
                 ("width", &xr::WIDTH),
                 ("height", &xr::HEIGHT),
                 ("casters", &xr::CASTERS),
@@ -273,12 +301,30 @@ fn query_gpu() {
         BUSY.store(false, Relaxed);
     }
 }
+// Register existing Rayon workers asynchronously, once per process. No new
+// pool, no barrier on the main thread and no persistent thread identifiers.
+fn frame_workers() -> &'static [AtomicU32] {
+    static WORKERS: OnceLock<Vec<AtomicU32>> = OnceLock::new();
+    static START: std::sync::Once = std::sync::Once::new();
+    let ids = WORKERS.get_or_init(|| (0..rayon::current_num_threads()).map(|_| AtomicU32::new(0)).collect());
+    START.call_once(|| {
+        rayon::spawn_broadcast(move |context| {
+            if let Some(slot) = ids.get(context.index()) {
+                // SAFETY: the pseudo handle is not retained.
+                slot.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Relaxed);
+            }
+        })
+    });
+    ids
+}
+
 #[derive(Default)]
 struct Cpu {
     idle: u64,
     total: u64,
     process: u64,
     threads: std::collections::BTreeMap<u32, u64>,
+    helpers: std::collections::BTreeMap<u32, u64>,
 }
 impl Cpu {
     fn read(slots: &std::collections::BTreeMap<VrWindowId, super::Slot>) -> Self {
@@ -299,8 +345,12 @@ impl Cpu {
             if GetProcessTimes(GetCurrentProcess(), &mut i, &mut e, &mut k, &mut u) != 0 {
                 out.process = ticks(k) + ticks(u);
             }
-            for id in
-                std::iter::once(xr::THREAD.load(Relaxed)).chain(slots.values().filter_map(|s| Some(s.worker.as_ref()?.tid.load(Relaxed))))
+            let capture = slots.values().filter_map(|s| Some(s.worker.as_ref()?.tid.load(Relaxed)));
+            let helpers = frame_workers().iter().map(|v| (v.load(Relaxed), true));
+            for (id, helper) in std::iter::once(xr::THREAD.load(Relaxed))
+                .chain(capture)
+                .map(|id| (id, false))
+                .chain(helpers)
             {
                 if id == 0 {
                     continue;
@@ -308,13 +358,34 @@ impl Cpu {
                 let h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, id);
                 if !h.is_null() {
                     if GetThreadTimes(h, &mut i, &mut e, &mut k, &mut u) != 0 {
-                        out.threads.insert(id, ticks(k) + ticks(u));
+                        let target = if helper { &mut out.helpers } else { &mut out.threads };
+                        target.insert(id, ticks(k) + ticks(u));
                     }
                     CloseHandle(h);
                 }
             }
         }
         out
+    }
+    fn append_workers(&self, last: &Self, dt: f64, slots: &std::collections::BTreeMap<VrWindowId, super::Slot>, line: &mut String) {
+        use std::fmt::Write;
+        let percent = |now: Option<&u64>, before: Option<&u64>| match (now, before) {
+            (Some(a), Some(b)) => a.saturating_sub(*b) as f64 / (dt * 1e5),
+            _ => -1.,
+        };
+        line.push_str(" rayon_core_pct=");
+        for (index, thread) in frame_workers().iter().enumerate() {
+            let key = thread.load(Relaxed);
+            let value = percent(self.helpers.get(&key), last.helpers.get(&key));
+            let _ = write!(line, "{}{value:.1}", if index == 0 { "" } else { "," });
+        }
+        for (panel, slot) in slots {
+            if let Some(worker) = &slot.worker {
+                let key = worker.tid.load(Relaxed);
+                let value = percent(self.threads.get(&key), last.threads.get(&key));
+                let _ = write!(line, " cap_{}_core_pct={value:.1}", panel.0);
+            }
+        }
     }
     fn usage(&self, last: &Self, dt: f64) -> String {
         let total = self.total.saturating_sub(last.total).max(1) as f64;
@@ -424,7 +495,9 @@ impl super::Slot {
             "idle-or-static"
         };
         let backend = if self.settings.duplication { "DXGI" } else { "WGC" };
-        let mode = if self.gpu_size.is_some() {
+        let mode = if self.staged {
+            "CPU-staged"
+        } else if self.gpu_size.is_some() {
             "Vulkan"
         } else if self.texture.is_some() {
             "CPU"
@@ -471,6 +544,9 @@ impl super::Slot {
             aurora_render::vr_portal::ENCODE_US.load(Relaxed)
         );
         let stats = &box_.capture_stats;
+        if self.staged {
+            m.line += &format!(" upload_gpu_us={:?}", stats.upload_gpu.read());
+        }
         let repeated = stats.repeat.load(Relaxed);
         let kind = if self.target.monitor.is_none() {
             "app"

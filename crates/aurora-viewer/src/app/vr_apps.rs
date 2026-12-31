@@ -194,6 +194,7 @@ pub(super) struct Slot {
     worker: Option<win::Capture>,
     texture: Option<egui::TextureHandle>,
     gpu_size: Option<[usize; 2]>,
+    staged: bool,
     sample: Option<aurora_render::xr_share::Sample>,
 
     retry: Option<Instant>,
@@ -220,6 +221,7 @@ impl Slot {
             worker: None,
             texture: None,
             gpu_size: None,
+            staged: false,
             sample: None,
 
             retry: None,
@@ -247,6 +249,7 @@ impl Slot {
         self.up();
         self.texture = None;
         self.gpu_size = None;
+        self.staged = false;
         self.sample = None;
         self.worker = None;
         self.meter = Default::default();
@@ -289,7 +292,7 @@ impl Slot {
                 self.worker = win::Capture::start(
                     self.target.clone(),
                     self.settings,
-                    (!self.settings.use_cpu() && !self.fallback).then(|| device.clone()),
+                    win::transport(device, self.settings.use_cpu() || self.fallback),
                 )
                 .ok();
                 self.reason = if self.worker.is_none() { Status::Failed } else { Status::Waiting };
@@ -298,6 +301,7 @@ impl Slot {
         match self.worker.as_ref().and_then(|worker| worker.frame()) {
             Some(Ok(frame)) => {
                 self.fresh = true;
+                self.staged = matches!(frame.sample, Some(aurora_render::xr_share::Sample::Cpu(_)));
                 self.unavailable = false;
                 self.meter.record(&frame, Instant::now());
                 self.frames += 1;
@@ -306,7 +310,13 @@ impl Slot {
                     log::info!(
                         "XR Apps: pixels={:?} backend={} skipped={} delivered={} mean worker-to-ui={:.2}ms",
                         frame.size,
-                        if frame.sample.is_some() { "GPU" } else { "CPU" },
+                        if self.staged {
+                            "CPU-staged"
+                        } else if frame.sample.is_some() {
+                            "GPU"
+                        } else {
+                            "CPU"
+                        },
                         frame.skipped,
                         self.frames,
                         self.total_ms / self.frames as f64
@@ -385,6 +395,12 @@ impl Manager {
             slot.settings,
             if slot.status(self.paused) != Status::Live {
                 slot.status(self.paused).label()
+            } else if slot.staged {
+                if slot.settings.duplication {
+                    "DXGI · CPU staged"
+                } else {
+                    "WGC · CPU staged"
+                }
             } else if slot.settings.duplication && slot.gpu_size.is_some() {
                 "DXGI · Vulkan GPU"
             } else if slot.settings.duplication && slot.texture.is_some() {

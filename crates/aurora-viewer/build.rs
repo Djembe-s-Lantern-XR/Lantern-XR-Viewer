@@ -29,9 +29,7 @@ fn main() {
         // table, where the NVIDIA and AMD drivers look for them: a Rust
         // executable exports nothing on its own
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-            // Loading a named graphics preset builds another Settings default
-            // inside the deserializer. Leave headroom beyond the 1 MiB MSVC
-            // default on the viewer's main thread. Keep demand paging.
+            // 8 MiB main-thread stack, matching Linux/macOS (MSVC defaults to 1 MiB).
             println!("cargo:rustc-link-arg-bin=aurora-viewer=/STACK:8388608");
             for symbol in ["NvOptimusEnablement", "AmdPowerXpressRequestHighPerformance"] {
                 println!("cargo:rustc-link-arg-bin=aurora-viewer=/EXPORT:{symbol},DATA");
@@ -99,8 +97,8 @@ fn windows_resources() {
 
     let mut res = winresource::WindowsResource::new();
     res.set_icon(icon)
-        .set("ProductName", "Lantern XR Public Beta 5")
-        .set("FileDescription", "Lantern XR Public Beta 5")
+        .set("ProductName", "Lantern XR Public Beta 6")
+        .set("FileDescription", "Lantern XR Public Beta 6")
         .set("OriginalFilename", "LanternXR-PublicBeta.exe")
         .set("ProductVersion", &display)
         .set("FileVersion", &display)

@@ -12,13 +12,13 @@ Start with a working Virtual Desktop connection. VDXR is the intended OpenXR run
 
 3. **If a pinch clicks things after you set down the controllers**, pick up a controller, open Virtual Desktop on the headset and check **Input → Hand Tracking**. Turn this off to prevent automatic switching to hands when the controllers sleep. Leave controller tracking enabled. This also affects other apps using Virtual Desktop.
 
-4. **Start in VR.** Use `Start in VR.cmd` in the extracted folder. Sign in yourself. If still in desktop view, use the viewer’s VR control. On first use, verify depth in both eyes and free head movement before walking.
+4. **Enter VR.** Open **Lantern XR Public Beta** or use `Start Lantern XR.cmd` in the portable folder. Handle any Windows prompts on the desktop. Click back into Lantern and sign in. Once the world appears, click **VR**. Verify depth in both eyes and normal head movement before walking.
 
 5. **Find viewer menus.** Use More or Customize Toolbar to add Viewer menus, VR Settings, Build, Appearance and Log out as needed. Log out ends your session. Exit VR returns you to the desktop. Close Application quits the viewer.
 
 6. **Exit safely.** Finish or cancel any active edit. Press `Esc` to leave VR or use **VR recovery → Exit VR**. The desktop session can stay open. Use the VR control again to re-enter.
 
-> If you see “VR is unavailable”, check the PC connection and active OpenXR runtime, then restart using the VR launcher. A connected desktop stream alone does not prove that an OpenXR session is available.
+> If you see “VR is unavailable”, check the PC connection and active runtime. Close Lantern and reconnect Virtual Desktop before reopening from the same shortcut. A desktop stream alone does not guarantee a working OpenXR connection.
 
 ## Related instructions
 
@@ -26,4 +26,4 @@ Start with a working Virtual Desktop connection. VDXR is the intended OpenXR run
 
 ---
 
-← [Extract and choose a launcher](install.md) · [All topics](README.md) · [Take a two-minute first tour](first.md) →
+← [Install once and start from desktop](install.md) · [All topics](README.md) · [Take a two-minute first tour](first.md) →

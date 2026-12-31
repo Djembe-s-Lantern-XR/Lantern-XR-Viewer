@@ -112,7 +112,7 @@ class LanternTools {
         try{
             if(!File.Exists(exe))throw new IOException();
             bool compat=args.Length>0 && args[0]=="system";
-            Add("Lantern XR Public Beta 5    "+FileVersionInfo.GetVersionInfo(exe).ProductVersion);
+            Add("Lantern XR Public Beta 6    "+FileVersionInfo.GetVersionInfo(exe).ProductVersion);
             Hardware("Win32_OperatingSystem","Caption","Version","OSArchitecture");
             Hardware("Win32_Processor","Name");
             Hardware("Win32_ComputerSystem","TotalPhysicalMemory");

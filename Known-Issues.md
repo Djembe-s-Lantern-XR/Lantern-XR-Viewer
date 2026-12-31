@@ -15,3 +15,9 @@ Optical hands require usable joints from the runtime and an unobstructed view. F
 - Performance depends on much more than nearby avatar count. Test performance on your own hardware. SpaceMouse, Xbox, particular HUDs, live DJ tools and streaming setups require independent checks. Do not rely on the beta for a performance without a tested fallback.
 - There is no automatic beta update or automatic live crash reporting. Optional media components and network services may have their own requirements. Manual reports contain only available measurements. Read Diagnostics.md first.
 - Keep a backup before changing versions. This is an independent experiment. Use the public Issues page for support.
+
+## Desktop startup and capture
+
+- This beta is unsigned. Windows or local policy may block it. Keep protections enabled. The installer leaves portable copies in place. Open only one copy at a time.
+- OpenXR device preparation happens at startup. If the headset was disconnected or preparation failed, the VR button may offer a restart. Connect the headset before starting Lantern for a smoother transition. Windows permission dialogs can still take focus.
+- Capture performance depends on the window, hardware, runtime and other workloads. CPU Compatibility changes how image data reaches the GPU. It does not increase the source frame rate. Check audio and picture timing before performing.

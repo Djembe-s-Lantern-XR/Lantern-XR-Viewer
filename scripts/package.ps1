@@ -68,7 +68,7 @@ $taskExePath = (Resolve-Path -LiteralPath $Exe).Path
 if ($VersionFromResource) {
     $taskVersion = (Get-Item -LiteralPath $taskExePath -ErrorAction Stop).VersionInfo.ProductVersion
 } else {
-    $taskVersion = (& $taskExePath --version --language=en | Out-String).Trim() -replace '^(Aurora Viewer|Lantern XR Public Beta 5) ', ''
+    $taskVersion = (& $taskExePath --version --language=en | Out-String).Trim() -replace '^(Aurora Viewer|Lantern XR Public Beta 6) ', ''
     if ($LASTEXITCODE -ne 0) { throw 'Viewer version check failed.' }
 }
 if ($taskVersion -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.+-]+)?$') { throw 'Invalid package version.' }

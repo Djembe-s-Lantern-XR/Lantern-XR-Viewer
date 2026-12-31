@@ -1,6 +1,13 @@
-# Public Beta 5 test card
+# Public Beta 6 test card
 
-## New in Beta 5
+## New in Beta 6
+
+- [ ] Install with the verified MSI. Confirm one shortcut. Try desktop with the headset disconnected, then connect before launch and check VR waits for a click. Exit with Esc.
+- [ ] Compare Automatic, CPU Compatibility and GPU Direct with non-private moving content. Try resizing and hiding a panel. Verify audio and keyboard focus.
+- [ ] Check Avatar camera presets, orbit while moving and reset. Cancel an object confirmation with the workspace closed.
+- [ ] Quit, uninstall and check the old portable folder and saved profile still exist.
+
+## Tracking checks
 
 - Test the three wrist shortcuts, including while Preferences is open. Use the mouse and then a real controller. Check Recenter, Apply and Cancel in docked and detached Preferences with a long tracking form.
 - With Input off, put controllers aside, type and pinch above an empty area. Fingers should animate in Hand joints mode without lasers, clicks, grabs, menus or movement. Try Input on over a harmless UI control and turn it off again. Check trigger release and pickup.
@@ -9,7 +16,7 @@
 
 Mark each line **Pass**, **Fail** or **Untested**. Record the version, desktop or VR and hardware. Keep real names and locations out of feedback.
 
-- [ ] Read privacy and known issues, verify the ZIP hash, extract to a new folder and review the compatibility preview.
+- [ ] Read privacy and known issues, verify the installer or portable ZIP hash and review the compatibility preview.
 - [ ] From a clean folder, use Start on Desktop, then quit. Try install/LanternXR-PublicBeta.exe directly. After login, verify both show VR workspace in Preferences → VR with no search active. Check that neither enters VR without a request.
 - [ ] Connect a headset. Start in VR, check the wrist toolbar and controllers. Restart on desktop and enter VR from the viewer. Compare controls and saved layouts.
 - [ ] Desktop starts without a headset. Confirm About, normal login and manual update link. Test chat, clipboard, inventory, nearby list, drag, right-click and a normal logout.

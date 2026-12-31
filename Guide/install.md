@@ -1,20 +1,20 @@
 [All topics](README.md) &nbsp; / &nbsp; Start here
 
-# Extract and choose a launcher
+# Install once and start from desktop
 
-Keep the extracted folder together. The two files beside START HERE.html are the easiest way in.
+You can use the same viewer on a monitor and in a headset. It waits for you to click VR, even when Virtual Desktop is connected.
 
-**File Explorer → Downloads**
+**Downloads → Windows Installer**
 
-1. **Right-click the Windows ZIP** and choose **Extract All**. Choose a new folder such as `Lantern XR 10.8.0-beta.5`. Wait for extraction to finish, then open that new folder.
+1. **Installer.** Close other viewers and back up your public beta profile. Run the verified MSI. This installs for your Windows account. Double-click **Lantern XR Public Beta** on your desktop. The offline guide is `Getting-Started.html` in the program folder.
 
-2. **For a monitor**, double-click `Start on Desktop.cmd`. For a headset, connect it first and double-click `Start in VR.cmd`. Windows may hide the .cmd extension.
+    `%LOCALAPPDATA%\Programs\Lantern XR Public Beta`
 
-3. **Verify the build.** Look for `10.8.0-beta.5` followed by the build suffix in About. Sign in only inside the viewer when ready. Live transactions affect your account.
+2. **Portable alternative.** Right-click the verified Windows ZIP, choose **Extract All** into a new folder, then double-click `Start Lantern XR.cmd`. Keep the install folder beside it. For help open `START HERE.html`.
 
-4. **Optional shortcuts.** Open PowerShell in the extracted `install` folder and run `.\Create-Shortcuts.ps1` if your local policy permits it. Copy the shortcuts it creates to your desktop. Recreate them if you move the folder.
+3. **Check the build.** In About, look for `10.8.0-beta.6` with a build suffix. Activate the viewer after any prompts. Use the **VR** button after sign-in for a headset or stay in desktop mode.
 
-> Inside install, LanternXR-PublicBeta.exe starts in desktop mode and includes the VR settings. Keep both .cmd files and the install folder together. Launching official Aurora opens a different viewer.
+> The MSI leaves older extracted versions alone. Both forms share public beta preferences. Do not launch both together. Use the same program folder for diagnostics where this guide refers to the portable install folder.
 
 ## Related instructions
 

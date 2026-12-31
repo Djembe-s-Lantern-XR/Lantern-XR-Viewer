@@ -1,14 +1,14 @@
-# Lantern XR 10.8 Public Beta 5 build
+# Lantern XR 10.8 Public Beta 6 build
 
-This revision adds optional local avatar arm and hand movement. Bare-hand clicks start off. Use the wrist switch or Preferences → VR → Tracking. The public beta profile is shared with Public Beta 4. Back it up with the viewer closed before testing. Use the included launcher from a separate extracted folder.
+This revision adds background preparation of CPU capture uploads, desktop-first launch and a per-user MSI. It retains local hand tracking. Bare-hand clicks start off. Use the wrist switch or Preferences → VR → Tracking. Public beta releases share preferences. Back it up with the viewer closed before testing. Keep old portable folders for rollback.
 
-Independent Windows x64 Aurora derivative, modified 30 December 2026. This build adds the optional curved workspace, room-based portal editing and a Windows stack reservation fix for startup with saved graphics presets. The beta adds seated and controller workflows, spatial UI and capture, building controls and a room-fixed world menu, isolates beta data, uses a separate login channel and disables automatic updates and crash upload. Preserve LICENSE, NOTICE.md, TRADEMARKS.md and third-party notices. This software is not provided or supported by Linden Lab, the makers of Second Life.
+Independent Windows x64 Aurora derivative, modified 31 December 2026. This build adds the optional curved workspace, room-based portal editing and a Windows stack reservation fix for startup with saved graphics presets. The beta adds seated and controller workflows, spatial UI and capture, building controls and a room-fixed world menu, isolates beta data, uses a separate login channel and disables automatic updates and crash upload. Preserve LICENSE, NOTICE.md, TRADEMARKS.md and third-party notices. This software is not provided or supported by Linden Lab, the makers of Second Life.
 
 This revision brings the shared desk, individual portal adjustments, conversation selection, pointer recovery and virtual floor controls from the tested Personal branch. Package.ps1 copies Getting-Started.html as START HERE.html and includes a second copy in install. The searchable guide is a standalone document and makes no requests while browsing it offline.
 
 ## Starting on Windows
 
-Extract the full ZIP. Open START HERE.html, Start in VR.cmd or Start on Desktop.cmd in the outer folder. The original launchers and support tools remain inside install. Direct executable launches open on desktop. All three entry points include the VR workspace and controller support. Only the VR launcher requests immediate headset use. No headset, registry change or system-wide environment variable is required for desktop use.
+Install the MSI and use Lantern XR Public Beta, or extract the full ZIP and open Start Lantern XR.cmd. Both use --vr-ready to prepare the runtime and wait for the VR button. The legacy --vr command remains available for explicit automatic entry.
 
 The viewer package opts in through its default Cargo feature list. Building the viewer with --no-default-features keeps the original opt-in behavior. Existing per-process AURORA_VR_NEARBY_CHAT, AURORA_VR_NATIVE_WORKSPACE and AURORA_VR_CONTROLLERS switches take precedence when present. Use 0 to disable an individual option for troubleshooting. The workspace requires the panel system. No launcher should set these three switches.
 
@@ -28,3 +28,7 @@ The release uses the repository release profile, symbols stripped and xr-static-
 ## Preparing another reviewed revision
 
 From a clean, approved checkout, perform the checks in AGENTS.md and scripts/check.ps1. Save a full verified recovery bundle outside the checkout. Update channel and version together and maintain a unique beta profile independent of Personal. Review all tracked changes, tags, dependency licensing and privacy. Run `cargo vendor --locked --versioned-dirs ../vendor > ../vendor.toml` (PowerShell 7), then `python beta/Export.py ../Source.zip ../vendor ../vendor.toml`. Build from the new archive as above. Check the loader both statically and on an available headset. Test the final extracted package with a fresh profile before distributing. Keep all draft uploads private and approval-gated. No release or automatic push is performed by these scripts.
+
+## Per-user installer
+
+Use Python 3.12 or newer with the portable WiX 3.14.1 binaries on Windows. Use the final, verified portable install directory including the app-local Microsoft runtime DLLs and Dependency-Notices.zip. Run `python beta/Installer.py path-to-install path-to-wix new-output-directory`. The installer includes a shortcut and an uninstall entry. It makes no firewall exceptions or settings migrations. For comparison with the older CPU uploader, set `LANTERN_XR_CPU_UPLOAD=0` in the viewer process environment before launch. This does not force a capture method.

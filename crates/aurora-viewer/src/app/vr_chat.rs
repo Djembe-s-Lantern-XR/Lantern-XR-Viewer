@@ -10,6 +10,8 @@ use crate::camera::vr::{FloorHeight, FloorMode};
 #[cfg(windows)]
 #[path = "vr_apps.rs"]
 mod apps;
+#[path = "vr_avatar_controls.rs"]
+mod avatar_controls;
 #[path = "vr_curve.rs"]
 mod curve;
 #[path = "vr_dashboard.rs"]
@@ -56,6 +58,7 @@ struct Status {
     strip: strip::Strip,
 
     popup: Option<popup::Owner>,
+    question: Option<super::object_menu::ObjectQuestion>,
     camera: Option<crate::camera::VrView>,
     header: String,
     volume: f32,
@@ -298,6 +301,7 @@ pub(super) struct State {
     foreground_notice: Option<(VrWindowId, Instant)>,
     layouts: BTreeMap<VrWindowId, Layout>,
     workspace: Option<Workspace>,
+    avatar_tools: avatar_controls::Tools,
     joint_status: JointStatus,
     native_workspace: bool,
     pub(super) desktop_windows: Option<[bool; 5]>,
@@ -412,6 +416,7 @@ impl State {
             offline_im_enabled: std::env::var_os("AURORA_DEMO_VR_IM").is_some_and(|value| value == "1"),
 
             modifiers: egui::Modifiers::NONE,
+            avatar_tools: Default::default(),
         }
     }
 
@@ -589,7 +594,7 @@ impl State {
         true
     }
     pub(super) fn dismiss_popup(&mut self, w: &Window) -> bool {
-        if self.owns_popup() && self.window_in_view(POPUP) {
+        if self.status.popup.is_some() && self.window_in_view(POPUP) {
             self.status.popup = None;
             self.popup_cleanup(w);
             return true;
@@ -972,6 +977,9 @@ impl State {
                 })
                 .collect::<Vec<_>>();
             workspace.toolbar = edited;
+            if !workspace.toolbar.controller.remember_camera {
+                workspace.avatar_camera = None;
+            }
             if let Some(s) = self.surfaces.get_mut(&KEYBOARD) {
                 s.next = None;
             }
@@ -1084,7 +1092,12 @@ impl State {
         #[cfg(not(windows))]
         let apps_dirty = false;
         let binding = self.physical.binding();
-        if binding == workspace.toolbar.physical && last_used == workspace.last_used && !self.status.hud.dirty && !apps_dirty {
+        if binding == workspace.toolbar.physical
+            && last_used == workspace.last_used
+            && !self.status.hud.dirty
+            && !apps_dirty
+            && !self.avatar_tools.dirty
+        {
             return;
         }
         workspace.toolbar.physical = binding;
@@ -1095,6 +1108,7 @@ impl State {
         match file.write(&Self::workspace_path()) {
             Ok(()) => {
                 workspace.last_used = file.last_used;
+                self.avatar_tools.dirty = false;
                 self.status.hud.dirty = false;
                 #[cfg(windows)]
                 {
@@ -1402,13 +1416,15 @@ impl State {
     }
     pub(super) fn engaged(&mut self, window: &Window, focused: bool, engaged: bool) {
         if !engaged || !focused {
+            self.avatar_tools.cancel_input();
             self.spatial.manual_navigation = false;
             self.suspended();
         }
         if !engaged || self.surfaces.values().any(|surface| surface.window != window.id()) {
-            if !self.surfaces.is_empty() {
+            if !self.surfaces.is_empty() || self.avatar_tools.dirty {
                 self.save_workspace();
             }
+            self.avatar_tools.leave();
             self.release(window);
             #[cfg(windows)]
             self.detach_apps();
@@ -1795,6 +1811,7 @@ impl State {
             .iter()
             .copied()
             .chain(self.surfaces.keys().copied().filter(|id| !self.stack.contains(id)))
+            .filter(|id| self.status.question.is_none() || matches!(*id, POPUP | RESCUE | SIGNOUT))
             .find_map(|id| {
                 let surface = self.surfaces.get(&id)?;
                 if !spatial::available(surface, self.spatial.scene.sample)
@@ -2757,13 +2774,21 @@ impl State {
                                 });
                             } else if index == MANAGER && self.native_workspace {
                                 ui.add_enabled_ui(active, |ui| {
+                                    if self.avatar_tools.open && self.status.camera == Some(crate::camera::VrView::Avatar) {
+                                        toolbar_pick = self.avatar_tools.draw(ui);
+                                        return;
+                                    }
                                     strip::bands(ui, &toolbar, &mut self.status, false);
                                     if self.status.strip.performance {
                                         self.status.strip.performance = false;
                                         toolbar_pick = Some("xr_performance");
                                     }
                                     if let Some(command) = toolbar_row(ui, palette, &mut surface.icons, &toolbar, &entries, &self.status) {
-                                        toolbar_pick = Some(command);
+                                        if command == "xr_camera" && self.status.camera == Some(crate::camera::VrView::Avatar) {
+                                            self.avatar_tools.open = true;
+                                        } else {
+                                            toolbar_pick = Some(command);
+                                        }
                                     }
                                     strip::bands(ui, &toolbar, &mut self.status, true);
                                     if wrist_controls(ui, &toolbar, &mut wrist_arms) {
@@ -3688,6 +3713,7 @@ pub(crate) fn toolbar_preferences(ui: &mut egui::Ui, palette: &crate::theme::Pal
             }
             10 => {
                 ui.checkbox(&mut toolbar.controller.camera_button, tr!("ui-vr-camera-button"));
+                toolbar.controller.camera_preferences(ui);
                 ui.add(egui::Slider::new(&mut toolbar.flight_pose, 0.0..=1.).text(tr!("ui-xr-pose")));
                 if ui.button(tr!("ui-xr-tracking")).clicked() {
                     section = 16;
@@ -4123,7 +4149,11 @@ fn command_row(
         ui.add_space(((ui.available_width() - width * count - gap * (count - 1.0)) * 0.5).max(0.0));
         for (id, icon, label) in commands {
             use aurora_i18n::tr;
-            let tip = if id == "xr_camera" { tr!("lx-cam-tip") } else { label };
+            let tip = match id {
+                "xr_camera" if label == tr!("vr-mode-avatar") => tr!("xr-avatar-tip"),
+                "xr_camera" => tr!("lx-cam-tip"),
+                _ => label,
+            };
             let label = match id {
                 "conversations" => tr!("common-chat"),
                 "xr_selector" => tr!("lx-huds"),
@@ -4665,6 +4695,36 @@ mod tests {
     }
 
     #[test]
+    fn vr_avatar_camera_wrist_presets_accept_primary_clicks() {
+        use aurora_i18n::tr;
+        let ctx = egui::Context::default();
+        let mut tools = avatar_controls::Tools::default();
+        let draw = |tools: &mut avatar_controls::Tools, id| {
+            tracking_frame(&ctx, id, |ui| {
+                let start = ui.next_widget_position().y;
+                assert!(tools.draw(ui).is_none());
+                assert!(ui.next_widget_position().y - start < 225.);
+            })
+        };
+        draw(&mut tools, None);
+        let mut right = 0.;
+        use std::f32::consts::PI;
+        for (label, yaw) in [
+            (tr!("controls-view-front"), PI),
+            (tr!("controls-view-rear"), 0.),
+            (tr!("ui-vr-left"), -PI / 2.),
+            (tr!("ui-vr-right"), PI / 2.),
+        ] {
+            let id = egui::Id::unique(("avatar-view", label));
+            let rect = ctx.data(|d| d.get_temp::<egui::Rect>(id)).unwrap();
+            assert!(rect.left() >= right && rect.height() >= 40. && rect.right() <= 640.);
+            right = rect.right();
+            draw(&mut tools, Some(id));
+            assert_eq!(tools.selection(), Some(yaw));
+        }
+    }
+
+    #[test]
     fn vr_tracking_apply_is_above_calibration_and_cancel_restores_the_applied_value() {
         let ctx = egui::Context::default();
         let id = toolbar_preferences_id();
@@ -5194,8 +5254,41 @@ mod tests {
         assert!(im.reply.is_none());
     }
 
+    #[test]
+    fn vr_avatar_mouse_capture_respects_editors_and_window_grabs() {
+        use winit::event::{DeviceId, ElementState, MouseButton};
+        let mut state = offline_state();
+        let event = |state| WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state,
+            button: MouseButton::Left,
+        };
+        let down = event(ElementState::Pressed);
+        let up = event(ElementState::Released);
+        assert!(!state.avatar_mouse(&down, true));
+        state.modifiers.alt = true;
+        state.keyboard.editing = Some(NEARBY);
+        assert!(!state.avatar_mouse(&down, true));
+        state.keyboard.editing = None;
+        state.dragging = Some(MANAGER);
+        assert!(!state.avatar_mouse(&down, true));
+        state.dragging = None;
+        assert!(state.avatar_mouse(&down, true));
+        state.modifiers.ctrl = true;
+        assert!(state.avatar_drag(glam::Vec2::ONE, 900., 2.));
+        state.modifiers.alt = false;
+        assert!(state.avatar_mouse(&up, true));
+        assert!(!state.avatar_drag(glam::Vec2::ONE, 900., 2.));
+        assert!(!state.avatar_mouse(&up, true));
+        state.modifiers.alt = true;
+        assert!(state.avatar_mouse(&down, true));
+        state.avatar_tools.cancel_input();
+        assert!(!state.avatar_drag(glam::Vec2::ONE, 900., 2.));
+    }
+
     pub(super) fn offline_state() -> State {
         State {
+            avatar_tools: Default::default(),
             #[cfg(windows)]
             apps: Default::default(),
             enabled: true,

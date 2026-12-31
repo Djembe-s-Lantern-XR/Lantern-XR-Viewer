@@ -26,6 +26,8 @@ pub(super) struct Workspace {
     // Personal eye height stays with the user when switching layouts.
     #[serde(default)]
     pub floor: crate::camera::vr::FloorHeight,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_camera: Option<crate::camera::vr_avatar::Position>,
     // Arm tracking follows the user, not a saved window arrangement.
     #[serde(default)]
     pub arms: ArmSettings,
@@ -377,6 +379,39 @@ mod tests {
             [crate::scene::vr_arms::Source::Auto, crate::scene::vr_arms::Source::Joints]
         );
         assert!(saved.arms.fingers && saved.arms.hand_interactions);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn vr_avatar_camera_migrates_old_profiles_and_keeps_framing_out_of_desk_layouts() {
+        use super::super::PresetAction;
+        use crate::camera::vr_avatar::Position;
+        let path = std::env::temp_dir().join(format!("vr-avatar-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &path,
+            r#"{"version":1,"workspace":{"last_used":{},"presets":{},"toolbar":{"controller":{}}}}"#,
+        )
+        .unwrap();
+        let mut ws = Workspace::read(&path).unwrap();
+        assert!(ws.avatar_camera.is_none());
+        let config = &mut ws.toolbar.controller;
+        assert!(!config.remember_camera);
+        config.remember_camera = true;
+        config.camera_ms = 90.;
+        config.orbit_speed = 120.;
+        config.elevation_speed = 1.25;
+        ws.edit(PresetAction::SaveNew, "", "Chair");
+        ws.avatar_camera = Some(Position {
+            yaw: 1.2,
+            height: 0.3,
+            distance: 1.5,
+            side: -0.1,
+        });
+        ws.write(&path).unwrap();
+        let mut loaded = Workspace::read(&path).unwrap();
+        assert_eq!(loaded.edit(PresetAction::Load, "Chair", ""), Some(true));
+        assert_eq!(loaded.avatar_camera, ws.avatar_camera);
+        assert!(loaded.toolbar.controller == ws.toolbar.controller);
         std::fs::remove_file(path).unwrap();
     }
 

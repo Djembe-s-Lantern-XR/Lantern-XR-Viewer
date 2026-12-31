@@ -12,11 +12,11 @@ The public beta uses its own profile. Your official, Personal and Closed Beta in
 
     `%LOCALAPPDATA%\LanternXR-PublicBeta\LanternXR-PublicBeta`
 
-2. **Upgrade.** Use **Help → Check for Updates** or [Releases](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.5). Verify the new Windows ZIP and extract into a fresh folder. Start it and check your layouts and physical alignment.
+2. **Upgrade.** Go to [Releases](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.6). Verify the installer and run it with Lantern closed. For portable builds extract each version separately. The public beta profile stays in place.
 
 3. **Go back.** Quit first. Use the old launcher. If necessary, preserve the new beta profile elsewhere and restore your matching backups to their original locations before opening the old build.
 
-4. **Remove.** Forget any saved beta login, sign out and quit. Remove just the extracted beta folder and its shortcuts to keep your settings. For a complete removal follow the [removal instructions](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Installation-and-Removal.md).
+4. **Remove.** Sign out and quit. Use **Windows Settings → Apps → Installed apps → Lantern XR Public Beta → Uninstall**. For portable builds remove just that extracted folder and its shortcuts. Follow [removal instructions](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Installation-and-Removal.md) to reset saved data.
 
 > Beta updates are manual. Never send anyone your settings folder. A reinstall cannot restore lost backups.
 

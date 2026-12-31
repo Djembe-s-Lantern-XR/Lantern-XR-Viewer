@@ -32,6 +32,8 @@ pub struct Cli {
     /// `--vr`: enter VR once the world shows (the restart that the VR
     /// button offers when the headset came after startup passes it).
     pub vr: bool,
+    /// Prepare the XR-capable device without requesting entry after login.
+    pub vr_ready: bool,
     pub vr_mode: crate::camera::VrView,
     /// `--grid <name>` or `--loginuri <uri>` (CmdLineGridChoice,
     /// CmdLineLoginURI): the grid the login screen starts on.
@@ -133,6 +135,8 @@ fn parse(args: impl Iterator<Item = String>) -> Cli {
             cli.title = Some(v.to_owned());
         } else if a == "--title" {
             cli.title = args.next();
+        } else if a == "--vr-ready" {
+            cli.vr_ready = true;
         } else if a == "--vr" {
             cli.vr = true;
         } else if a == "--packaged" {
@@ -363,6 +367,18 @@ pub fn title_slug() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beta6_desktop_first_does_not_enter_vr_automatically() {
+        let desktop = parse(["--vr-ready"].into_iter().map(String::from));
+        assert!(desktop.vr_ready && !desktop.vr);
+        let legacy = parse(["--vr"].into_iter().map(String::from));
+        assert!(legacy.vr);
+        let plain = parse(std::iter::empty::<String>());
+        assert!(!plain.vr && !plain.vr_ready);
+        let link = parse(["-url", "secondlife://Region/1/2/3", "--vr-ready"].into_iter().map(String::from));
+        assert!(!link.vr_ready && !link.vr);
+    }
 
     #[test]
     fn an_automated_test_is_told_by_the_tag_anywhere_in_its_title() {

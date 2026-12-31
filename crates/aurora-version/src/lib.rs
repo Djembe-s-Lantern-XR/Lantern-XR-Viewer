@@ -15,7 +15,7 @@
 
 /// This fork is a separate test channel. Never register it as Aurora or
 /// use the upstream account, cache or release namespaces.
-pub const PRODUCT: &str = "Lantern XR Public Beta 5";
+pub const PRODUCT: &str = "Lantern XR Public Beta 6";
 pub const PROJECT: &str = "LanternXR-PublicBeta";
 pub const CHANNEL: &str = concat!("Lantern XR B4 ", env!("AURORA_BUILD_COMMIT"));
 pub const PERSONAL_BUILD: bool = true;

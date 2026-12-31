@@ -732,7 +732,7 @@ pub fn init() {
         drain(DRAIN_WAIT);
     }));
     log::info!(
-        "Lantern XR Public Beta 5 {} starting ({} {}, {} allocator), log: {}",
+        "Lantern XR Public Beta 6 {} starting ({} {}, {} allocator), log: {}",
         aurora_version::version(),
         std::env::consts::OS,
         std::env::consts::ARCH,

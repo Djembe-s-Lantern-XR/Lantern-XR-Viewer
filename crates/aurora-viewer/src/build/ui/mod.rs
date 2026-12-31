@@ -90,6 +90,7 @@ use uuid::Uuid;
 
 pub(super) use color::ColorTarget;
 pub use floaters::MediaSettingsState;
+pub(crate) use floaters::{link_error, object_delete};
 pub use keyboard::Shortcut;
 
 /// What the floater needs from the rest of the viewer.
@@ -150,6 +151,13 @@ pub enum PickTarget {
     /// PBR material asset, or one of its four maps (base, normal, ORM, emissive).
     PbrMaterial,
     PbrMap(usize),
+}
+
+impl PickTarget {
+    /// Whether the slot holds a normal map, whose "Blank" is a flat one.
+    pub fn is_normal_map(self) -> bool {
+        matches!(self, Self::Normal | Self::PbrMap(1))
+    }
 }
 
 /// One face copied with "Copy" of the Texture tab (FSPanelFace::onCopyFaces).
@@ -719,8 +727,6 @@ pub fn show(
     mods: super::Mods,
     env: &mut Env,
 ) -> bool {
-    floaters::link_error(ctx, p, tool);
-    floaters::object_delete(ctx, p, tool, world);
     contents_selection::finish_if_hidden_or_blurred(ctx, tool, world);
     tool.ui.legacy_window = s.legacy_window;
     if !tool.open {

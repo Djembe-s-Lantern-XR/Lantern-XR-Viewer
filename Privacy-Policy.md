@@ -1,6 +1,6 @@
 # Lantern XR privacy notice before download
 
-**Public Beta 5 · 30 December 2026**
+**Public Beta 6 · 31 December 2026**
 
 Read this notice before downloading. Lantern XR is maintained independently. For public, non-sensitive questions use [Lantern XR issues](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/issues). For confidential reports, see [Security and privacy](SECURITY.md). Do not post personal details. This software is not provided or supported by Linden Lab, the makers of Second Life.
 

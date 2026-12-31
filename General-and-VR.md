@@ -14,7 +14,7 @@ Read Privacy-Policy.md and follow Installation-and-Removal.md. Start on the desk
 
 ## Start the headset
 
-Keep the headset boundary active and clear the play area. Connect Quest 3 through Virtual Desktop to the PC using your working VDXR setup. Wake both controllers, keep them in view and close other VR viewers. Double-click **Start in VR.cmd**. Sign in and enter VR using the viewer's VR control if needed. Verify both eyes, head movement and rays. If VR is unavailable, check the PC connection and runtime before restarting with the VR launcher. Desktop does not need this equipment.
+Keep the headset boundary active and clear the play area. Connect Quest 3 through Virtual Desktop to the PC using your working VDXR setup. Wake both controllers, keep them in view and close other VR viewers. Double-click **Lantern XR Public Beta** (portable users choose **Start Lantern XR.cmd**). Sign in on desktop and click **VR** when ready. Verify both eyes, head movement and rays. If VR is unavailable, check the PC connection and runtime before restarting with the same shortcut. Desktop does not need this equipment.
 
 ## Controls
 

@@ -182,6 +182,8 @@ impl Panel {
                 previews: crate::preview::Cache::new(crate::AntiAliasing::None),
                 #[cfg(windows)]
                 capture: None,
+                #[cfg(windows)]
+                staged: Default::default(),
                 #[cfg(test)]
                 egui: egui::Context::default(),
                 painter,
@@ -196,6 +198,17 @@ impl Panel {
 
     pub(super) fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mailbox: &Arc<VrPanelMailbox>) -> Result<()> {
         self.canvas.collect_timing(queue);
+        #[cfg(windows)]
+        if let Some(ms) = self
+            .canvas
+            .staged
+            .timer
+            .as_mut()
+            .and_then(|timer| timer.collect(queue.get_timestamp_period()))
+        {
+            // Feed ns for microsecond bins. Most small copies take <1 ms.
+            mailbox.capture_stats.upload_gpu.record((ms * 1_000_000.0) as u64);
+        }
         #[cfg(windows)]
         mailbox.capture_device.get_or_init(|| device.clone());
         let Some(frame) = mailbox.take() else {
@@ -345,7 +358,16 @@ impl Drop for Panel {
     }
 }
 
+#[cfg(windows)]
+#[derive(Default)]
+struct Staged {
+    texture: Option<(wgpu::Texture, bool)>,
+    timer: Option<GpuTimer>,
+}
+
 struct Canvas {
+    #[cfg(windows)]
+    staged: Staged,
     #[cfg(windows)]
     capture: Option<egui::TextureId>,
     #[cfg(test)]
@@ -407,9 +429,34 @@ impl Canvas {
             size_in_pixels: pixels,
             pixels_per_point: frame.pixels_per_point,
         };
+        let mut encoder = device.create_command_encoder(&Default::default());
+        #[cfg(windows)]
+        let mut measured = false;
         #[cfg(windows)]
         if let Some((sample, linear)) = frame.sample
-            && let Some(texture) = sample.bind(device, queue)
+            && let Some(texture) = (match sample {
+                crate::xr_share::Sample::Gpu(imported) => {
+                    self.staged.texture = None;
+                    imported.bind(device, queue)
+                }
+                crate::xr_share::Sample::Cpu(upload) => {
+                    let timer = (crate::xr_metrics::ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+                        && device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS))
+                    .then(|| self.staged.timer.get_or_insert_with(|| GpuTimer::new(device)))
+                    .filter(|timer| timer.pending.is_none());
+                    if let Some(t) = &timer {
+                        encoder.write_timestamp(&t.queries, 0);
+                    }
+                    let texture = upload.encode(device, &mut encoder, &mut self.staged.texture, linear);
+                    if let Some(t) = timer {
+                        encoder.write_timestamp(&t.queries, 1);
+                        encoder.resolve_query_set(&t.queries, 0..2, &t.resolve, 0);
+                        encoder.copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, 16);
+                        measured = true;
+                    }
+                    texture
+                }
+            })
         {
             let view = texture.create_view(&Default::default());
             let filter = if linear {
@@ -455,7 +502,6 @@ impl Canvas {
                 self.painter.update_texture(device, queue, *id, delta);
             }
         }
-        let mut encoder = device.create_command_encoder(&Default::default());
         if frame.hosted {
             // Use the native preview conversion. Desktop-only glass, label
             // markers and camera callbacks cannot sample the eye mirror.
@@ -504,6 +550,10 @@ impl Canvas {
         }
         commands.push(encoder.finish());
         queue.submit(commands);
+        #[cfg(windows)]
+        if measured && let Some(t) = &mut self.staged.timer {
+            t.map();
+        }
         if let Some(timer) = timer {
             timer.map();
         }
@@ -665,6 +715,8 @@ mod tests {
             previews: crate::preview::Cache::new(crate::AntiAliasing::None),
             #[cfg(windows)]
             capture: None,
+            #[cfg(windows)]
+            staged: Default::default(),
             egui: egui::Context::default(),
             painter: egui_wgpu::Renderer::new(&device, format, Default::default()),
             timer: timing.then(|| GpuTimer::new(&device)),

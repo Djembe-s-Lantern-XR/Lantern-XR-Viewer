@@ -54,6 +54,10 @@ impl App {
             hud: self.hud_drag.is_some(),
             pipette: pipette_press,
         };
+        crate::build::ui::link_error(ctx, p, &mut self.build);
+        if !(stereo && self.vr_chat.native_workspace_enabled()) {
+            crate::build::ui::object_delete(ctx, p, &mut self.build, &mut self.world);
+        }
         if crate::build::ui::show(ctx, p, &mut self.build, &mut self.world, &mut self.settings.build, mods, &mut env) {
             self.settings.save();
         }

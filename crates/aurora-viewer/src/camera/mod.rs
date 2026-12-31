@@ -73,6 +73,7 @@ pub mod second;
 mod settings;
 pub mod track;
 pub mod vr;
+pub(crate) mod vr_avatar;
 
 pub use focus::FocusObject;
 pub use free::FreeCamera;
@@ -533,6 +534,7 @@ pub struct Camera {
     vr_input: vr::FramingInput,
     vr_head: Option<aurora_render::HeadPose>,
     vr_heading_offset: f32,
+    vr_adjusted: Option<vr_avatar::Orbit>,
     pub(crate) vr_flight_pose: f32,
     pub(crate) vr_floor: vr::FloorHeight,
     vr_eye_bias: Vec3,
@@ -715,6 +717,7 @@ impl Default for Camera {
             vr_input: vr::FramingInput::default(),
             vr_head: None,
             vr_heading_offset: 0.0,
+            vr_adjusted: None,
             vr_flight_pose: 1.,
             vr_floor: vr::FloorHeight::default(),
             vr_eye_bias: Vec3::ZERO,
@@ -1646,6 +1649,7 @@ impl Camera {
     /// the camera faces the avatar, a little above its centre, and keeps it
     /// as the focus object so it follows the avatar as it moves.
     pub fn zoom_avatar(&mut self, avatar: (Uuid, FocusObject), agent: &mut AgentState, s: &CameraSettings) {
+        self.vr_adjusted = None;
         let previous_vr_view = self.vr_view(0.0);
         self.clear_avatar_pan();
         self.set_focus_on_avatar(false, true, true, agent, s);
@@ -2718,7 +2722,7 @@ impl Camera {
             self.vr_travel_heading = None;
         }
         if self.focus_on_avatar && self.third_person() {
-            self.orbit_yaw -= dx * k;
+            self.turn_avatar_boom(-dx * k);
             self.pitch_by(dy * k);
         } else {
             self.orbit_around(-dx * k, agent);
@@ -2974,7 +2978,7 @@ impl Camera {
         }
         let radians = rate * dt.clamp(0.0, 0.2);
         if self.focus_on_avatar && self.third_person() {
-            self.orbit_yaw += radians;
+            self.turn_avatar_boom(radians);
         } else {
             self.orbit_around(radians, agent);
         }
@@ -3984,6 +3988,7 @@ impl Camera {
         self.vr_seat_turn = 0.0;
         self.vr_ground_seated = false;
         self.vr_frame_on_entry = mode == VrView::Avatar;
+        self.vr_adjusted = None;
         self.vr_avatar_arrival = VrAvatarArrival::Idle;
         self.vr_head = None;
         self.vr_native_pose = None;
@@ -4064,6 +4069,14 @@ impl Camera {
     }
 
     pub fn vr_reset_avatar_view(&mut self, agent: &mut AgentState, settings: &CameraSettings) {
+        if self.vr_adjusted.take().is_some() {
+            self.reset_to_defaults(agent, settings);
+            self.vr_zoom_boom_z = None;
+            self.vr_center_offset = Vec3::ZERO;
+            self.vr_center_goal = None;
+            self.vr_travel_heading = None;
+            self.vr_heading_offset = 0.;
+        }
         self.avatar_pan_offset = Vec3::ZERO;
         self.gamepad_pan_active = false;
         self.vr_resume_avatar_follow(agent, settings);
@@ -4133,7 +4146,9 @@ impl Camera {
                 Some(VrView::FirstPerson) => {
                     self.vr_seat_turn = (desired - rig_yaw + PI).rem_euclid(TAU) - PI;
                 }
-                Some(VrView::Avatar) if self.focus_on_avatar || self.gamepad_avatar_target() == Some(self.own) => {
+                Some(VrView::Avatar)
+                    if self.vr_adjusted.is_none() && (self.focus_on_avatar || self.gamepad_avatar_target() == Some(self.own)) =>
+                {
                     self.vr_travel_heading = Some(Quat::from_rotation_z(desired) * Vec3::X);
                     self.vr_frame_on_entry = true;
                     self.avatar_pan_offset = Vec3::ZERO;
@@ -4155,7 +4170,13 @@ impl Camera {
         }
         let body_yaw = world.agent.yaw;
         let seated = world.agent.is_sitting();
-        if !seated {
+        let adjusted = avatar && self.focus_on_avatar && self.vr_adjusted.is_some();
+        let local_pan = if adjusted {
+            self.advance_avatar_orbit(frame, settings)
+        } else {
+            Vec3::ZERO
+        };
+        if !seated && !adjusted {
             world.agent.yaw = rig_yaw;
         }
         self.update(world, settings, frame);
@@ -4244,7 +4265,7 @@ impl Camera {
             let arrived = self.anim.is_none() && self.vr_avatar_arrival == VrAvatarArrival::Waiting;
             if self.anim.is_some() && !orbiting && !entering {
                 self.vr_center_goal = None;
-            } else if started || entering || arrived {
+            } else if !adjusted && (started || entering || arrived) {
                 let relative_gaze = head.rotation * Vec3::NEG_Z;
                 let gaze = Vec3::new(-relative_gaze.z, -relative_gaze.x, relative_gaze.y);
                 // Native eye smoothing can outlast the travel animation.
@@ -4284,7 +4305,7 @@ impl Camera {
             self.vr_pan_offset += (self.avatar_pan_offset - self.vr_pan_offset) * interpolant(settings.zoom_time * 0.25, frame.dt);
             self.vr_last_frame = Some(frame.now);
         }
-        let translation = yaw * self.vr_center_offset + self.vr_pan_offset;
+        let translation = yaw * (self.vr_center_offset + local_pan) + self.vr_pan_offset;
         self.position = orbit_eye + translation;
         self.target = pivot + translation;
         if world.rlva.enabled() {
@@ -9479,6 +9500,126 @@ mod tests {
             mode,
         }
     }
+    #[test]
+    fn vr_avatar_adjustment_orbits_body_and_preserves_walk_basis_and_position() {
+        use vr_avatar::Adjustment;
+        let s = CameraSettings::default();
+        let mut w = world_at(Vec3::new(128., 128., 30.));
+        w.agent.yaw = 0.47;
+        let mut c = Camera::default();
+        let rig = c.enter_vr_mode(VrView::Avatar, &mut w.agent, &s, 0.);
+        let mut now = Instant::now();
+        let mut tick = |c: &mut Camera, w: &mut World| {
+            now += std::time::Duration::from_millis(16);
+            c.update_vr(w, &s, &FrameInput { now, ..frame(0.016) }, rig);
+        };
+        tick(&mut c, &mut w);
+        let walk = c.vr_view(rig).inverse().transform_vector3(Vec3::NEG_Z);
+        for yaw in [PI, 0., -PI / 2., PI / 2.] {
+            c.adjust_avatar(
+                Adjustment {
+                    preset: Some(yaw),
+                    height: Some(0.3),
+                    ..Default::default()
+                },
+                rig,
+                &mut w.agent,
+                &s,
+                0.04,
+            );
+            for i in 0..120 {
+                w.agent.position += Vec3::new(0.02, 0., if i < 60 { 0.005 } else { 0. });
+                let position = w.agent.position;
+                c.vr_request_movement_framing(true);
+                tick(&mut c, &mut w);
+                assert_eq!(w.agent.position, position);
+                assert_eq!(w.agent.yaw, 0.47);
+                assert!(
+                    c.avatar_walk_view(rig)
+                        .inverse()
+                        .transform_vector3(Vec3::NEG_Z)
+                        .abs_diff_eq(walk, 1e-4)
+                );
+            }
+            let view = c.vr_view(rig).inverse().transform_vector3(Vec3::NEG_Z);
+            let toward = (c.avatar.position - c.position).with_z(0.).normalize();
+            assert!(view.abs_diff_eq(toward, 0.01), "{view:?} {toward:?}");
+            assert!(
+                view.abs_diff_eq(Quat::from_rotation_z(0.47 + yaw) * Vec3::X, 0.025),
+                "{yaw} {view:?}"
+            );
+            assert!((c.avatar_position().unwrap().height - 0.3).abs() < 1e-5);
+        }
+        c.vr_reset_avatar_view(&mut w.agent, &s);
+        assert!(c.avatar_position().is_none());
+        assert_eq!(w.agent.yaw, 0.47);
+    }
+
+    #[test]
+    fn vr_avatar_adjustment_keeps_the_selected_side_on_sitting_and_repeated_render_passes() {
+        let s = CameraSettings::default();
+        let mut w = hover_world(true);
+        let mut c = Camera::default();
+        settle(&mut c, &mut w, &s);
+        let rig = c.enter_vr_mode(VrView::Avatar, &mut w.agent, &s, 0.);
+        c.adjust_avatar(
+            vr_avatar::Adjustment {
+                preset: Some(PI / 2.),
+                height: Some(0.6),
+                ..Default::default()
+            },
+            rig,
+            &mut w.agent,
+            &s,
+            0.08,
+        );
+        let f = frame(0.016);
+        c.update_vr(&mut w, &s, &f, rig);
+        let orbit = c.orbit_yaw;
+        c.update_vr(&mut w, &s, &f, rig);
+        assert_eq!(c.orbit_yaw, orbit);
+        for _ in 0..200 {
+            c.update_vr(&mut w, &s, &frame(0.016), rig);
+        }
+        let facing = c.seat_camera_heading.unwrap();
+        let heading = c.vr_view(rig).inverse().transform_vector3(Vec3::NEG_Z);
+        assert!(heading.abs_diff_eq(Quat::from_rotation_z(facing + PI / 2.) * Vec3::X, 0.005));
+        assert_eq!(c.avatar_position().unwrap().height, 0.6);
+    }
+
+    #[test]
+    fn vr_avatar_mouse_mapping_distance_limits_and_mode_isolation() {
+        use vr_avatar::Adjustment;
+        let s = CameraSettings::default();
+        let mut w = world_at(Vec3::new(128., 128., 25.));
+        let mut c = Camera::default();
+        let delta = glam::Vec2::new(50., 30.);
+        let drag = |ctrl, shift| Adjustment::drag(ToolMode::from_mods(ctrl, shift), delta, 1000., 3.);
+        let zoom = drag(false, false);
+        assert!(zoom.zoom > 0. && zoom.yaw < 0. && zoom.pan == glam::Vec2::ZERO);
+        let orbit = drag(true, false);
+        assert!(orbit.zoom == 0. && orbit.yaw < 0. && orbit.pan.y > 0.);
+        let pan = drag(true, true);
+        assert!(pan.zoom == 0. && pan.yaw == 0. && pan.pan.x > 0. && pan.pan.y > 0.);
+        for mode in [VrView::Avatar, VrView::FirstPerson, VrView::Flycam] {
+            let rig = c.enter_vr_mode(mode, &mut w.agent, &s, 0.);
+            c.update_vr(&mut w, &s, &frame(0.016), rig);
+            let yaw = w.agent.yaw;
+            let start = c.zoom_fraction;
+            c.adjust_avatar(Adjustment::wheel(100.), rig, &mut w.agent, &s, 0.);
+            assert_eq!(w.agent.yaw, yaw);
+            if mode == VrView::Avatar {
+                assert!((c.zoom_fraction - MIN_ZOOM_FRACTION).abs() < 1e-4);
+                assert!(!c.mouselook());
+                c.adjust_avatar(Adjustment::wheel(-100.), rig, &mut w.agent, &s, 0.);
+                assert!((c.zoom_fraction - MAX_ZOOM_FRACTION).abs() < 1e-4);
+            } else {
+                assert_eq!(c.zoom_fraction, start);
+                assert!(c.avatar_position().is_none());
+            }
+        }
+    }
+
     #[test]
     fn vr_avatar_uses_native_controller_orbit_pan_and_zoom_without_zoom_height_drift() {
         let settings = CameraSettings::default();

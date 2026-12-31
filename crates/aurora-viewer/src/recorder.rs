@@ -707,7 +707,7 @@ impl Finishing {
 pub fn default_folder() -> PathBuf {
     directories::UserDirs::new()
         .and_then(|dirs| dirs.video_dir().map(Path::to_path_buf))
-        .map_or_else(crate::snapshot::default_folder, |videos| videos.join("Lantern XR Public Beta 5"))
+        .map_or_else(crate::snapshot::default_folder, |videos| videos.join("Lantern XR Public Beta 6"))
 }
 
 /// A file of `folder` no film has yet, named after `stamp` (the date and

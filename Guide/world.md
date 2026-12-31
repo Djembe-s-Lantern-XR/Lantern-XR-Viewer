@@ -14,6 +14,8 @@ A scene click can do something immediately. Practice with an object you know.
 
 4. **If missing**, check **Grip opens world menus**, **World menu reach** and **Grip before release** in **Pointers and Cursors**. Finish active edits first. For a seated avatar, use **Stand up** when done.
 
+5. **Review requests.** Delete, Take and similar actions can open a small confirmation panel. Read the native prompt before deciding. Cancel leaves the workspace closed if you started with it closed.
+
 > Pay, Buy, granting permission and changing objects can affect your real account. Check the target and amount before confirming.
 
 ## Related instructions

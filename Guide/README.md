@@ -1,15 +1,15 @@
 # Lantern XR • VR handbook
 
-**10.8 Public Beta 5 · Windows x64**
+**10.8 Public Beta 6 · Windows x64**
 
-[Search all 54 topics online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/) · [Download the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Getting-Started.html) · [Release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.5) · [Project home](../README.md)
+[Search all 54 topics online](https://djembe-s-lantern-xr.github.io/Lantern-XR-Viewer/) · [Download the offline guide](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.6/Getting-Started.html) · [Release page](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/tag/lantern-xr-10.8.0-beta.6) · [Project home](../README.md)
 
-**[Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.5/Lantern-XR-Windows-x64.zip)** · [Before downloading](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.5/Privacy-Policy.md)
+**[Click here to download Lantern XR for Windows](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/releases/download/lantern-xr-10.8.0-beta.6/Lantern-XR-Setup-x64.msi)** · [Before downloading](https://github.com/Djembe-s-Lantern-XR/Lantern-XR-Viewer/blob/lantern-xr-10.8.0-beta.6/Privacy-Policy.md)
 
 ## Start here
 
 - [Download the Windows viewer](download.md)
-- [Extract and choose a launcher](install.md)
+- [Install once and start from desktop](install.md)
 - [Start on Quest 3 with Virtual Desktop](headset.md)
 - [Take a two-minute first tour](first.md)
 - [Update, go back or remove the beta](upgrade.md)

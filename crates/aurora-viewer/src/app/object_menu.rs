@@ -43,6 +43,17 @@ const ATTACHMENT_ADD: u8 = 0x80;
 /// LL_PCODE_VOLUME: only prims are worn (object_selected_and_point_valid).
 const PCODE_VOLUME: u8 = 9;
 
+/// Which native question currently needs an independent presentation surface.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ObjectQuestion {
+    Delete,
+    BuildDelete,
+    Menu,
+    ContentsDelete,
+    ContentsCopy,
+    Payment,
+}
+
 /// What the object menus wait for between frames.
 #[derive(Default)]
 pub(super) struct ObjectMenu {
@@ -736,8 +747,62 @@ impl App {
         self.object_menu.queue.as_ref().map(|q| q.lines.clone()).unwrap_or_default()
     }
 
-    /// Each frame: the question, the script queue and its window.
-    pub(super) fn object_menu_ui(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
+    pub(super) fn object_question(&self) -> Option<ObjectQuestion> {
+        if self.delete_confirm.is_some() {
+            Some(ObjectQuestion::Delete)
+        } else if self.object_menu.confirm.is_some() {
+            Some(ObjectQuestion::Menu)
+        } else if self.build.ui.contents_delete.is_some() {
+            Some(ObjectQuestion::ContentsDelete)
+        } else if self.contents_copies.confirm.is_some() {
+            Some(ObjectQuestion::ContentsCopy)
+        } else if self.pay_ui.object_confirm.is_some() && (self.settings.classic_pay_window || self.pay_ui.demo_classic) {
+            Some(ObjectQuestion::Payment)
+        } else {
+            self.build.ui.object_delete.as_ref().map(|_| ObjectQuestion::BuildDelete)
+        }
+    }
+
+    pub(super) fn cancel_object_question(&mut self, which: ObjectQuestion) {
+        match which {
+            ObjectQuestion::Delete => self.delete_confirm = None,
+            ObjectQuestion::BuildDelete => self.build.ui.object_delete = None,
+            ObjectQuestion::ContentsDelete => self.build.ui.contents_delete = None,
+            ObjectQuestion::ContentsCopy => self.contents_copies.confirm = None,
+            ObjectQuestion::Payment => self.pay_ui.object_confirm = None,
+            ObjectQuestion::Menu => {
+                if let Some((Confirm::Take(pending), _)) = self.object_menu.confirm.take()
+                    && pending.waiting_for_properties()
+                {
+                    self.build.status.clear();
+                }
+            }
+        }
+    }
+
+    pub(super) fn object_delete_question(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
+        if let Some((asked, warning)) = self.delete_confirm.clone()
+            && let Some(yes) = ui::context::delete_confirm(ctx, p, &warning.text())
+        {
+            let ids = match &asked {
+                _ if !yes => Vec::new(),
+                DeleteAsked::Menu(id) => self.build.action_objects(&self.world, &self.settings.build, *id),
+                DeleteAsked::Rows(ids) => self.selectable(ids).unwrap_or_default(),
+            };
+            // Recheck the selection and ask again if the warning no longer covers it.
+            let again = crate::build::delete_asks(&self.world, &ids).filter(|now| !warning.covers(*now));
+            self.delete_confirm = again.map(|now| (asked.clone(), now));
+            match asked {
+                _ if again.is_some() => {}
+                // Menu requests are drained on the viewer context even when the question floats.
+                DeleteAsked::Menu(id) if yes => ui::context::request(&self.egui_ctx, ui::context::CtxAction::DeleteConfirmed(id)),
+                DeleteAsked::Rows(_) if !ids.is_empty() => self.delete_objects(&ids),
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn object_menu_question(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
         let mut take_loading = false;
         if let Some((Confirm::Take(pending), _)) = self.object_menu.confirm.as_mut()
             && pending.waiting_for_properties()
@@ -834,6 +899,9 @@ impl App {
                 self.object_menu_confirmed(confirm);
             }
         }
+    }
+
+    pub(super) fn script_queue_ui(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
         if let Some(queue) = self.object_menu.queue.as_mut() {
             queue.step(&mut self.build, &self.world, Instant::now());
             let open = ui::script_queue::show(ctx, p, queue);

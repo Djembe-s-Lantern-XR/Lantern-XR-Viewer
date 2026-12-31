@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 $source=Split-Path $PSScriptRoot -Parent
 $exe=Join-Path $source 'target/release/aurora-viewer.exe'
 $id=([IO.File]::ReadAllText("$source/LANTERN-REVISION")).Trim().Substring(0,9)
-if ((Get-Item $exe).VersionInfo.ProductVersion -ne "10.8.0-beta.5+g$id"){throw 'Source revision mismatch'}
+if ((Get-Item $exe).VersionInfo.ProductVersion -ne "10.8.0-beta.6+g$id"){throw 'Source revision mismatch'}
 if(Test-Path -LiteralPath $Destination){throw 'Use an empty new staging location'}
 $root=(New-Item -ItemType Directory -Path $Destination).FullName
 $dir=(New-Item -ItemType Directory -Path "$root/install").FullName
@@ -40,8 +40,7 @@ $base+=@('set "AURORA_VR_CAPTURE_TIMING="','set "AURORA_VR_REHEARSAL="','set "LA
 $desktop='start "" "%~dp0LanternXR-PublicBeta.exe"'
 $vr=@('echo Connect the headset before login. If VR is unavailable the viewer stays on desktop.',($desktop+' --vr'))
 $flows=[ordered]@{
- 'Start Lantern XR Desktop'=@($desktop)
- 'Start Lantern XR VR'=$vr
+ 'Start Lantern XR'=@($desktop+' --vr-ready')
  'Start Performance Test'=@('choice /C DV /M "Test desktop (D) or VR (V)"','if errorlevel 3 exit /b 1','if errorlevel 2 goto headset','set "AURORA_PROFILE=1"','set "RUST_LOG=warn,aurora_viewer::frame_profile=info,aurora_render::main_thread=info,aurora_viewer::logging=info"',$desktop,'exit /b 0',':headset','set "AURORA_PROFILE=1"','set "RUST_LOG=warn,aurora_viewer::frame_profile=info,aurora_render::main_thread=info,aurora_viewer::logging=info,aurora_render::xr_frame=info"','set "AURORA_VR_REHEARSAL=1"')+$vr
  'System Compatibility Check'=@('start "" "%~dp0LanternReport.exe" system')
  'Collect Diagnostic Report'=@('start "" "%~dp0LanternReport.exe" report')
@@ -54,12 +53,10 @@ python "$PSScriptRoot/Check-Loader.py" $run
 if($LASTEXITCODE){throw 'Loader check failed'}
 
 # Explorer entry points. Keep the working files and diagnostic tools in install.
-foreach($item in @{'Start in VR'='VR';'Start on Desktop'='Desktop'}.GetEnumerator()){
-    $target='install\Start Lantern XR '+$item.Value+'.cmd'
-    if(!(Test-Path -LiteralPath (Join-Path $root $target))){throw 'Missing launch target'}
-    $lines=@('@echo off','setlocal',('if not exist "%~dp0'+$target+'" (echo Extract the entire ZIP first. & pause & exit /b 1)'),('"%~dp0'+$target+'"'))
-    [IO.File]::WriteAllLines((Join-Path $root ($item.Key+'.cmd')),[string[]]$lines,[Text.Encoding]::ASCII)
-}
+$target='install\Start Lantern XR.cmd'
+if(!(Test-Path -LiteralPath (Join-Path $root $target))){throw 'Missing launch target'}
+$lines=@('@echo off','setlocal',('if not exist "%~dp0'+$target+'" (echo Extract the entire ZIP first. & pause & exit /b 1)'),('"%~dp0'+$target+'"'))
+[IO.File]::WriteAllLines((Join-Path $root 'Start Lantern XR.cmd'),[string[]]$lines,[Text.Encoding]::ASCII)
 Copy-Item -LiteralPath "$source/Getting-Started.html" -Destination "$root/START HERE.html"
 foreach($guide in 'Getting-Started.html','Privacy-Policy.md','Installation-and-Removal.md','Release-Notes.md','Licensing.md','Tester-Checklist.md','Diagnostics.md','Known-Issues.md','Laptop-Comparison.md','General-and-VR.md','Create-Shortcuts.ps1','SECURITY.md'){
     Copy-Item -LiteralPath (Join-Path $source $guide) -Destination $dir

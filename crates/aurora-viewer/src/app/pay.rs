@@ -18,6 +18,12 @@ use crate::interaction::{Action, Refusal};
 use ui::pay::PayAction;
 
 impl App {
+    pub(super) fn object_payment_question(&mut self, ctx: &egui::Context, p: &Palette, a: &mut UiActions) {
+        if let Some(amount) = self.pay_ui.show_object_confirm(ctx, p) {
+            a.object_confirm = Some(Some(amount));
+        }
+    }
+
     pub(super) fn open_pay(&mut self, id: uuid::Uuid, group: bool) {
         if !self.pay_ui.open_if_allowed(id, group, &self.world) {
             self.world
@@ -27,7 +33,7 @@ impl App {
 
     /// The Pay window of a resident or a group, and the payment to an object
     /// in the look chosen (`Settings::classic_pay_window`).
-    pub(super) fn show_pay(&mut self, ctx: &egui::Context, p: &Palette, a: &mut UiActions) {
+    pub(super) fn show_pay(&mut self, ctx: &egui::Context, p: &Palette, a: &mut UiActions, spatial_questions: bool) {
         if !self.world.rlva_can_pay() && self.pay_ui.close_resident() {
             self.world
                 .system_notice(aurora_i18n::tr!("rlva-blocked"), crate::world::notice_topics::Topic::Warning);
@@ -73,8 +79,8 @@ impl App {
                 }
                 other => a.object_confirm = other,
             }
-            if let Some(amount) = self.pay_ui.show_object_confirm(ctx, p) {
-                a.object_confirm = Some(Some(amount));
+            if !spatial_questions {
+                self.object_payment_question(ctx, p, a);
             }
         }
         let pics = (&self.avatar_pics, &self.ui_images);

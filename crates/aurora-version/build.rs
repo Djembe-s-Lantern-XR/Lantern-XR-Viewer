@@ -58,7 +58,7 @@ fn main() {
     );
     if fixture.is_none() {
         version.display = format!(
-            "10.8.0-beta.5+g{}",
+            "10.8.0-beta.6+g{}",
             commit.as_deref().expect("Build from Git or the corresponding source archive")
         );
         version.login = "10.8.0.4".into();

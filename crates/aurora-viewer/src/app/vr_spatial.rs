@@ -77,6 +77,11 @@ pub(super) struct Config {
     #[serde(alias = "keyboard")]
     dashboard: Toggle,
     cycle: Toggle,
+    adjust: Toggle,
+    pub(super) orbit_speed: f32,
+    pub(super) elevation_speed: f32,
+    pub(super) camera_ms: f32,
+    pub(super) remember_camera: bool,
     pub(super) camera_button: bool,
     pub(super) prompts: bool,
     pub(super) badges: bool,
@@ -147,6 +152,11 @@ impl Default for Config {
             toggle,
             dashboard,
             cycle: Toggle::Off,
+            adjust: Toggle::Menu,
+            orbit_speed: 90.,
+            elevation_speed: 1.0,
+            camera_ms: 55.,
+            remember_camera: false,
             camera_button: true,
             prompts: true,
             badges: true,
@@ -194,6 +204,49 @@ impl Config {
             offset.rotation = (offset.rotation * Quat::from_rotation_y(radians)).normalize();
         }
         offset.position = pivot - offset.rotation * center;
+    }
+
+    // Older profiles may already use Menu. Never steal another command,
+    // including Y recovery, left-stick run or the editor's right-stick undo.
+    fn available(&self, key: Toggle) -> bool {
+        matches!(key, Toggle::Menu | Toggle::X | Toggle::A | Toggle::B)
+            && ![self.toggle, self.dashboard, self.cycle].contains(&key)
+            && !self.vertical.contains(&key)
+    }
+
+    pub(super) fn camera_preferences(&mut self, ui: &mut egui::Ui) {
+        use aurora_i18n::tr;
+        ui.separator();
+        ui.strong(tr!("xr-avatar-adjust"));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr!("xr-avatar-hold"));
+            if !self.available(self.adjust) {
+                self.adjust = Toggle::Off;
+            }
+            ui.selectable_value(&mut self.adjust, Toggle::Off, tr!("xr-avatar-unbound"));
+            for key in [Toggle::Menu, Toggle::X, Toggle::A, Toggle::B] {
+                if self.available(key) {
+                    ui.selectable_value(&mut self.adjust, key, format!("{key:?}"));
+                }
+            }
+        });
+        ui.label(tr!("xr-avatar-help"));
+        ui.add(
+            egui::Slider::new(&mut self.orbit_speed, 15.0..=180.)
+                .suffix("°/s")
+                .text(tr!("xr-avatar-orbit")),
+        );
+        ui.add(
+            egui::Slider::new(&mut self.elevation_speed, 0.1..=3.)
+                .suffix(" m/s")
+                .text(tr!("xr-avatar-elevation")),
+        );
+        ui.add(
+            egui::Slider::new(&mut self.camera_ms, 0.0..=350.)
+                .suffix(" ms")
+                .text(tr!("xr-avatar-smoothing")),
+        );
+        ui.checkbox(&mut self.remember_camera, tr!("xr-avatar-remember"));
     }
 
     pub(super) fn preferences(&mut self, ui: &mut egui::Ui, movement: bool) {
@@ -436,6 +489,7 @@ pub(super) struct Input {
     diagnostics: Option<(i32, u32, [u8; 2], bool)>,
     run: motion::Run,
     wait_right: bool,
+    camera_stick: Option<Vec2>,
     boost_extra: f32,
     boost_blocked: bool,
     follow: motion::Follow,
@@ -475,6 +529,81 @@ fn undo_edge(previous: VrHand, hands: [VrHand; 2], dead: f32) -> bool {
 }
 
 #[test]
+fn vr_avatar_modifier_owns_only_turn_and_rearms_snap_at_neutral() {
+    let mut input = Input {
+        last: Some(Instant::now()),
+        move_armed: true,
+        ..Default::default()
+    };
+    input.config.move_hand = 0;
+    input.config.speed = 0.;
+    input.config.adjust = Toggle::Menu;
+    input.hands = [VrHand {
+        aim: Some(Default::default()),
+        ..Default::default()
+    }; 2];
+    input.hands[0].stick = Vec2::Y;
+    input.hands[0].menu = true;
+    input.hands[1].stick = Vec2::ONE;
+    input.turn = input.config.angle;
+    input.route_camera(true);
+    let (walk, turn, _) = input.motion(0.02);
+    assert_eq!(walk, Vec2::Y);
+    assert_eq!(turn, 0.);
+    let delta = input.camera_delta(0.02);
+    assert!(delta.x < 0. && delta.y > 0.);
+    input.hands[0].menu = false;
+    input.route_camera(true);
+    assert_eq!(input.camera_delta(0.02), Vec2::ZERO);
+    assert_eq!(input.motion(0.02).1, 0.);
+    assert_eq!(input.stick.turn(1., &input.config, 0.), 0.);
+    input.stick.turn(0., &input.config, 0.);
+    assert_eq!(input.stick.turn(1., &input.config, 0.), -input.config.angle);
+    input.config.speed = 1.;
+    input.hands[0].menu = true;
+    input.route_camera(true);
+    assert_eq!(input.motion(0.02).1, 0.);
+    input.hands[0].menu = false;
+    input.route_camera(true);
+    assert!(input.motion(0.02).1 < 0.);
+}
+
+#[test]
+fn vr_avatar_modifier_defers_to_existing_bindings_grabs_focus_and_flycam() {
+    let mut input = Input {
+        last: Some(Instant::now()),
+        ..Default::default()
+    };
+    input.hands = [VrHand {
+        aim: Some(Default::default()),
+        menu: true,
+        stick: Vec2::X,
+        ..Default::default()
+    }; 2];
+    for key in [Toggle::Y, Toggle::RightStick, Toggle::LeftStick, Toggle::Off] {
+        assert!(!input.config.available(key));
+    }
+    input.config.dashboard = Toggle::Menu;
+    input.route_camera(true);
+    assert!(input.camera_stick.is_none());
+    input.config.dashboard = Toggle::Off;
+    input.flycam = true;
+    input.route_camera(true);
+    assert!(input.camera_stick.is_none());
+    input.flycam = false;
+    input.buttons[0].squeeze = true;
+    input.route_camera(true);
+    assert!(input.camera_stick.is_none());
+    input.buttons[0].squeeze = false;
+    input.route_camera(false);
+    assert!(input.camera_stick.is_none());
+    input.route_camera(true);
+    assert!(input.camera_stick.is_some());
+    input.disconnect();
+    assert_eq!(input.camera_delta(0.1), Vec2::ZERO);
+}
+
+#[test]
 fn vr1071_undo_only_on_a_neutral_tracked_press() {
     let hand = VrHand {
         aim: Some(Default::default()),
@@ -492,6 +621,47 @@ fn vr1071_undo_only_on_a_neutral_tracked_press() {
     assert!(!undo_edge(hand, sample, 0.15));
 }
 impl Input {
+    // Route at sample time, before the fast snap-turn edge *and* the
+    // per-frame smooth turn. Only the turning hand changes ownership.
+    fn route_camera(&mut self, allowed: bool) {
+        let cfg = &self.config;
+        let index = 1 - cfg.move_hand;
+        let stick = self.hands[index].stick;
+        let adjusting = allowed
+            && !self.flycam
+            && !self.require_neutral
+            && !self.busy()
+            && !self.wait_right
+            && !self.buttons.iter().any(|b| b.trigger || b.squeeze)
+            && cfg.available(cfg.adjust)
+            && cfg.adjust.tracked(self.hands)
+            && cfg.adjust.down(self.hands)
+            && (self.hands[index].grip.is_some() || self.hands[index].aim.is_some());
+        let released = self.camera_stick.is_some() && !adjusting;
+        self.camera_stick = adjusting.then(|| {
+            let dead = cfg.dead.clamp(0.05, 0.65);
+            stick.map(|x| x.signum() * ((x.abs() - dead) / (1. - dead)).clamp(0., 1.))
+        });
+        if adjusting {
+            self.turn = 0.;
+            self.stick.armed = false;
+        } else if released {
+            self.stick.armed = cfg.speed > 0. || stick.x.abs() <= cfg.dead;
+        }
+    }
+
+    pub(super) fn camera_delta(&self, dt: f32) -> Vec2 {
+        if self.busy() || self.require_neutral || self.last.is_none_or(|t| t.elapsed() > Duration::from_millis(200)) {
+            return Vec2::ZERO;
+        }
+        self.camera_stick.unwrap_or_default()
+            * dt.clamp(0., 0.1)
+            * Vec2::new(
+                -self.config.orbit_speed.clamp(15., 180.).to_radians(),
+                self.config.elevation_speed.clamp(0.1, 3.),
+            )
+    }
+
     pub(super) fn wrist_grip(&self, i: usize) -> Option<Pose> {
         self.hands[i].grip
     }
@@ -606,7 +776,7 @@ impl Input {
             stick = Vec2::ZERO;
         }
         let mut turn = std::mem::take(&mut self.turn);
-        if self.scene.carrying() || self.wait_right {
+        if self.scene.carrying() || self.wait_right || self.camera_stick.is_some() {
             turn = 0.;
             self.stick.armed = false;
         } else if c.speed > 0. {
@@ -678,6 +848,10 @@ fn ray(p: Pose) -> (Vec3, Vec3) {
 
 impl State {
     pub(in crate::app) fn set_camera_mode(&mut self, mode: crate::camera::VrView) {
+        if self.status.camera != Some(mode) {
+            self.spatial.route_camera(false);
+            self.avatar_tools.leave();
+        }
         self.status.camera = Some(mode);
         let fly = mode == crate::camera::VrView::Flycam;
         if self.spatial.flycam != fly {
@@ -1263,6 +1437,7 @@ impl State {
                 }
             }
             if self.spatial.scene.engaged() {
+                self.spatial.camera_stick = None;
                 self.spatial.turn = 0.;
                 if self.spatial.scene.carrying() {
                     self.spatial.wait_right = true;
@@ -1288,7 +1463,10 @@ impl State {
             }
             // The rising squeeze sample already belongs to manipulation.
             let gripping = self.spatial.buttons.iter().any(|button| button.squeeze);
-            if !gripping && c.speed == 0. && !self.spatial.busy() && !self.spatial.require_neutral {
+            let available = self.status.camera == Some(crate::camera::VrView::Avatar) && self.camera_available();
+            self.spatial.route_camera(available);
+            let c = &self.spatial.config;
+            if self.spatial.camera_stick.is_none() && !gripping && c.speed == 0. && !self.spatial.busy() && !self.spatial.require_neutral {
                 self.spatial.turn += self.spatial.stick.turn(frame.hands[1 - c.move_hand].stick.x, c, 0.);
             }
             let Some(dt) = elapsed else { continue };
@@ -1327,7 +1505,8 @@ impl State {
             }
             let turn_hand = 1 - c.move_hand;
             let scroll = frame.hands[turn_hand].stick;
-            if !gripping
+            if self.spatial.camera_stick.is_none()
+                && !gripping
                 && scroll.y.abs() > c.dead
                 && scroll.y.abs() > scroll.x.abs()
                 && self.mode() == Mode::Interface
@@ -1395,6 +1574,7 @@ impl Summon {
 }
 impl Input {
     pub(super) fn disconnect(&mut self) {
+        self.camera_stick = None;
         self.require_neutral = true;
         self.cancel_boost();
         self.gates = Default::default();

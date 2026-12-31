@@ -66,7 +66,7 @@ impl App {
         // every renderer's VR step is marked from here on
         aurora_render::start_progress::on_vr_step(vr_step);
         let crashed = crate::crash::take_vr_start_crash();
-        let wanted = crate::cli::get().vr || self.settings.camera.vr_at_start;
+        let wanted = crate::cli::get().vr || crate::cli::get().vr_ready || self.settings.camera.vr_at_start;
         let demo = std::env::var_os("AURORA_DEMO").is_some();
         let after = after_vr_start(crashed, wanted, self.settings.camera.vr_at_start, demo);
         if !after.skip {

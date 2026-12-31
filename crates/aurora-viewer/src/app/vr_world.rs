@@ -115,6 +115,12 @@ impl Routing {
     pub(super) fn clear_input(&mut self) {
         *self = Self::default();
     }
+    fn block_for_question(&mut self) {
+        // Other world-anchored panels still need this frame for their poses.
+        let sample = self.sample.take();
+        self.clear_input();
+        self.sample = sample;
+    }
     pub(in crate::app::vr_chat) fn secondary(&mut self, ray: Ray) {
         // A physical secondary press or world grip is a context request only.
         // Unlike the alternate binding, empty space must not stand the avatar.
@@ -491,6 +497,11 @@ impl App {
             super::super::click::clear_drop(&self.egui_ctx);
             return;
         }
+        if self.object_question().is_some() || self.vr_chat.showing_question() {
+            self.vr_chat.spatial.scene.block_for_question();
+            super::super::click::clear_drop(&self.egui_ctx);
+            return;
+        }
         let Some(frame) = self.vr_chat.spatial.scene.sample else {
             self.vr_chat.spatial.scene.cancel_grip();
             return;
@@ -608,7 +619,8 @@ impl App {
         if matches!(target.action, Action::Touch | Action::Grab) && surface.is_none() {
             return;
         }
-        if matches!(target.action, Action::Open | Action::Buy | Action::Pay | Action::OpenMedia) {
+        // Open, Buy and Pay already use Aurora's independently hosted floaters.
+        if matches!(target.action, Action::OpenMedia) {
             self.vr_chat.reveal();
         }
         self.activate_object_action_at(target, index, point, Some(ray), surface);
@@ -623,6 +635,38 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vr_popup_grip_and_right_click_queue_one_context_pick_without_a_touch() {
+        let frame = SpatialFrame {
+            tracking: Default::default(),
+            world_from_head: glam::Mat4::IDENTITY,
+            origin: Some(5),
+            revision: 1,
+            hands: Default::default(),
+            joints: Default::default(),
+            head: Default::default(),
+            sampled: std::time::Instant::now(),
+            rebased: false,
+        };
+        let ray = (Vec3::ZERO, Vec3::NEG_Z);
+        for open in [Routing::grip, Routing::secondary] {
+            let mut route = Routing {
+                sample: Some(frame),
+                ..Default::default()
+            };
+            open(&mut route, ray);
+            route.request((Vec3::X, Vec3::NEG_Z), false);
+            let (picked, menu, _) = route.pending.take().unwrap();
+            assert_eq!(picked, ray);
+            assert!(menu && route.context_only);
+            assert!(route.pending.is_none());
+            route.request(ray, false);
+            route.block_for_question();
+            assert!(route.pending.is_none() && !route.context_only);
+            assert_eq!(route.sample.unwrap().revision, frame.revision);
+        }
+    }
+
     #[test]
     fn vr_avatar_trigger_and_grip_routes() {
         assert!(proxy_blocks(1., 1.05, false));

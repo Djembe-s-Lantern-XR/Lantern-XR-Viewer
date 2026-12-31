@@ -229,6 +229,8 @@ pub struct CaptureStats {
     pub displayed: AtomicU64,
     pub replaced: AtomicU64,
     pub submit_us: AtomicU64,
+    /// Unlike frame intervals, samples use nanoseconds and bins are microseconds.
+    pub upload_gpu: crate::xr_metrics::Histogram,
     pub(crate) fresh: std::sync::atomic::AtomicBool,
 }
 pub static XR_SESSION: AtomicI32 = AtomicI32::new(0);
@@ -343,7 +345,7 @@ impl VrPanelMailbox {
         let mut pending = self.pending.lock();
         if let Some(mut skipped) = pending.take() {
             #[cfg(windows)]
-            if frame.sample.is_none() {
+            if !frame.changed && frame.sample.is_none() {
                 frame.sample = skipped.sample.take();
             }
             if skipped.changed && frame.changed {
@@ -384,7 +386,7 @@ impl VrPanelMailbox {
 
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub(crate) fn take(&self) -> Option<VrPanelFrame> {
-        self.pending.lock().take()
+        self.pending.try_lock()?.take()
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]

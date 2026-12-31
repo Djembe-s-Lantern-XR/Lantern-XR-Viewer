@@ -253,7 +253,7 @@ impl App {
         }
         let translating = self.input.forward || self.input.back || self.input.strafe_left || self.input.strafe_right;
         self.world.agent.yaw = if translating || key_yaw != 0.0 {
-            crate::camera::vr_walk_yaw(self.camera.vr_view(self.vr_rig_yaw), heading) + if avatar { turn } else { 0.0 }
+            crate::camera::vr_walk_yaw(self.camera.avatar_walk_view(self.vr_rig_yaw), heading) + if avatar { turn } else { 0.0 }
         } else {
             previous_body_yaw
                 + if !avatar && !self.world.agent.rotate_grabbed {
@@ -372,6 +372,9 @@ impl App {
     pub(super) fn reset_gamepad_view(&mut self) {
         use crate::camera::VrView;
         let mode = self.vr_mode;
+        if mode == Some(VrView::Avatar) {
+            self.vr_chat.clear_avatar_position();
+        }
         match mode {
             Some(VrView::FirstPerson) => {
                 self.apply_vr_mode(VrView::FirstPerson);

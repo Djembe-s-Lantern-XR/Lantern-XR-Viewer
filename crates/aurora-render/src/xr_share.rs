@@ -123,12 +123,21 @@ impl Drop for Ready {
         unsafe { self.image.raw.destroy_semaphore(self.signal, None) }
     }
 }
-pub struct Sample {
+mod cpu;
+pub use cpu::Uploads;
+
+#[derive(Debug)]
+pub enum Sample {
+    Gpu(Imported),
+    Cpu(cpu::Upload),
+}
+
+pub struct Imported {
     ready: Ready,
     extent: vk::Extent3D,
     device: wgpu::Device,
 }
-impl std::fmt::Debug for Sample {
+impl std::fmt::Debug for Imported {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("XR sample").field("extent", &self.extent).finish()
     }
@@ -311,15 +320,15 @@ impl Bridge {
             }
             raw.wait_for_fences(&[self.fence], true, u64::MAX)?;
             raw.free_command_buffers(self.pool, &[cmd]);
-            Ok(Some(Sample {
+            Ok(Some(Sample::Gpu(Imported {
                 ready,
                 extent: self.extent,
                 device: self.device.clone(),
-            }))
+            })))
         }
     }
 }
-impl Sample {
+impl Imported {
     pub(crate) fn bind(self, owner: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
         let Self { device, extent, ready } = self;
         if &device != owner {
